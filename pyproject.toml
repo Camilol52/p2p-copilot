@@ -1,0 +1,24 @@
+[project]
+name = "p2p-copilot"
+version = "0.1.0"
+description = "Local-first AI copilot for procure-to-pay: invoice ingestion (UBL 2.1 / PDF), three-way match, spend analytics, demand forecasting, contract RAG and a guarded agent."
+requires-python = ">=3.11"
+dependencies = [
+  "pgserver", "psycopg[binary]", "sqlalchemy", "pandas", "numpy", "lxml", "pydantic>=2",
+  "fastapi", "uvicorn", "httpx", "sqlglot", "rank_bm25", "python-dotenv", "pypdf", "reportlab",
+  "openpyxl", "statsforecast",
+]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

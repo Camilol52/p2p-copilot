@@ -1,0 +1,24 @@
+Metadata-Version: 2.4
+Name: p2p-copilot
+Version: 0.1.0
+Summary: Local-first AI copilot for procure-to-pay: invoice ingestion (UBL 2.1 / PDF), three-way match, spend analytics, demand forecasting, contract RAG and a guarded agent.
+Requires-Python: >=3.11
+Requires-Dist: pgserver
+Requires-Dist: psycopg[binary]
+Requires-Dist: sqlalchemy
+Requires-Dist: pandas
+Requires-Dist: numpy
+Requires-Dist: lxml
+Requires-Dist: pydantic>=2
+Requires-Dist: fastapi
+Requires-Dist: uvicorn
+Requires-Dist: httpx
+Requires-Dist: sqlglot
+Requires-Dist: rank_bm25
+Requires-Dist: python-dotenv
+Requires-Dist: pypdf
+Requires-Dist: reportlab
+Requires-Dist: openpyxl
+Requires-Dist: statsforecast
+Provides-Extra: dev
+Requires-Dist: pytest; extra == "dev"

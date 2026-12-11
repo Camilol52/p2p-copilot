@@ -1,0 +1,116 @@
+"""Database access.
+
+By default an embedded PostgreSQL 16 + pgvector server runs from ``var/pg`` (no Docker, no install, no
+internet). Set ``P2P_DATABASE_URL`` to use any other Postgres with pgvector.
+
+Two privilege levels:
+* the application connection (read/write), used by ingestion, matching and approvals;
+* ``agent_connection()``: a READ ONLY transaction running as the ``p2p_agent`` role, which only has
+  SELECT on business tables. Whatever SQL the LLM writes, the database itself refuses to change data.
+"""
+from __future__ import annotations
+
+import contextlib
+from functools import lru_cache
+from pathlib import Path
+from typing import Iterator
+
+import pandas as pd
+import psycopg
+from psycopg.rows import dict_row
+from sqlalchemy import create_engine
+from sqlalchemy.engine import Engine
+
+from p2p.config import settings
+
+DB_NAME = "p2p"
+SCHEMA_FILE = Path(__file__).with_name("schema.sql")
+AGENT_ROLE = "p2p_agent"
+AGENT_TABLES = [
+    "fx_rates", "sites", "suppliers", "products", "contracts", "contract_prices", "purchase_orders",
+    "po_lines", "goods_receipts", "gr_lines", "invoices", "invoice_lines", "match_exceptions", "sales",
+    "inventory", "documents", "doc_chunks",
+]
+
+
+@lru_cache(maxsize=1)
+def _server_uri() -> str:
+    if settings.database_url:
+        return settings.database_url
+    import pgserver  # imported lazily: not needed with an external database
+
+    pgdir = settings.data_dir / "pg"
+    pgdir.mkdir(parents=True, exist_ok=True)
+    srv = pgserver.get_server(str(pgdir), cleanup_mode=None)  # keep running between processes
+    return srv.get_uri()
+
+
+def _uri(db: str | None = DB_NAME) -> str:
+    base = _server_uri()
+    if settings.database_url or db is None:
+        return base
+    return base.rsplit("/", 1)[0] + "/" + db
+
+
+def ensure_database() -> None:
+    """Create the database, schema and read-only agent role (idempotent)."""
+    if not settings.database_url:
+        with psycopg.connect(_uri("postgres"), autocommit=True) as c:
+            if not c.execute("select 1 from pg_database where datname=%s", (DB_NAME,)).fetchone():
+                c.execute(f"create database {DB_NAME}")
+    with psycopg.connect(_uri(), autocommit=True) as c:
+        c.execute(SCHEMA_FILE.read_text(encoding="utf-8"))
+        if not c.execute("select 1 from pg_roles where rolname=%s", (AGENT_ROLE,)).fetchone():
+            c.execute(f"create role {AGENT_ROLE} nologin")
+        c.execute(f"revoke all on all tables in schema public from {AGENT_ROLE}")
+        c.execute(f"grant usage on schema public to {AGENT_ROLE}")
+        c.execute(f"grant select on {', '.join(AGENT_TABLES)} to {AGENT_ROLE}")
+
+
+def drop_database() -> None:
+    if settings.database_url:
+        raise RuntimeError("Refusing to drop an external database.")
+    with psycopg.connect(_uri("postgres"), autocommit=True) as c:
+        c.execute(f"drop database if exists {DB_NAME} with (force)")
+
+
+@contextlib.contextmanager
+def connection() -> Iterator[psycopg.Connection]:
+    """Read/write application connection; commits on success, rolls back on error."""
+    with psycopg.connect(_uri(), row_factory=dict_row) as c:
+        yield c
+
+
+@contextlib.contextmanager
+def agent_connection(timeout_ms: int = 5000) -> Iterator[psycopg.Connection]:
+    """Read-only, least-privilege connection for LLM-generated SQL."""
+    with psycopg.connect(_uri(), row_factory=dict_row) as c:
+        c.execute("begin transaction read only")
+        c.execute(f"set local role {AGENT_ROLE}")
+        c.execute(f"set local statement_timeout = {int(timeout_ms)}")
+        try:
+            yield c
+        finally:
+            c.rollback()
+
+
+@lru_cache(maxsize=1)
+def engine() -> Engine:
+    return create_engine(_uri().replace("postgresql://", "postgresql+psycopg://"), pool_pre_ping=True)
+
+
+def read_df(sql: str, params: dict | None = None) -> pd.DataFrame:
+    from sqlalchemy import text
+
+    with engine().connect() as c:
+        return pd.read_sql(text(sql), c, params=params)
+
+
+def audit(conn: psycopg.Connection, actor: str, action: str, entity: str, entity_id: str | None = None,
+          details: dict | None = None) -> None:
+    from psycopg.types.json import Jsonb
+
+    conn.execute(
+        "insert into audit_log(actor, action, entity, entity_id, details) values (%s,%s,%s,%s,%s)",
+        (actor, action, entity, entity_id, Jsonb(details or {})),
+    )

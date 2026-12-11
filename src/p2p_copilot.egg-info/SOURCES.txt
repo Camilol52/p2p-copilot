@@ -1,0 +1,15 @@
+pyproject.toml
+src/p2p/__init__.py
+src/p2p/config.py
+src/p2p/agent/__init__.py
+src/p2p/analytics/__init__.py
+src/p2p/api/__init__.py
+src/p2p/db/__init__.py
+src/p2p/db/conn.py
+src/p2p/ingest/__init__.py
+src/p2p/rag/__init__.py
+src/p2p_copilot.egg-info/PKG-INFO
+src/p2p_copilot.egg-info/SOURCES.txt
+src/p2p_copilot.egg-info/dependency_links.txt
+src/p2p_copilot.egg-info/requires.txt
+src/p2p_copilot.egg-info/top_level.txt
