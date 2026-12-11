@@ -37,12 +37,25 @@ def _lang(q: str) -> str:
     return "es" if re.search(r"[¿¡áéíóúñ]|\b(qué|cuál|cuánto|cuántos|con|del|para|quién|se)\b", q.lower()) else "en"
 
 
-def ungrounded_numbers(answer: str, cited_text: str) -> list[str]:
-    allowed = numbers_in(cited_text)
+_CITE = re.compile(r"\[\d+(?:\s*,\s*\d+)*\]|\b(?:excerpt|extracto|fragmento)s?\s*\d+", re.I)
+_CODE = re.compile(r"\b(?=[A-Z0-9-]*\d)[A-Z0-9][A-Z0-9-]{3,}\b")
+
+
+def ungrounded_numbers(answer: str, cited_text: str, question: str = "") -> list[str]:
+    """Figures in the answer that are not printed in the cited excerpts (or in the question itself).
+    If the question names a code (a SKU), its figures must be printed on the SAME row as that code."""
+    body = _CITE.sub(" ", answer)
+    allowed = numbers_in(cited_text) | numbers_in(question)
+    codes = [c for c in _CODE.findall(question.upper()) if c in cited_text.upper()]
+    rows = [r for r in cited_text.splitlines() if any(c in r.upper() for c in codes)]
+    row_nums = set().union(*(numbers_in(r) for r in rows)) if rows else None
+    q_nums = numbers_in(question)
     bad = []
-    for tok in re.findall(r"\d[\d.,]*", answer):
+    for tok in re.findall(r"\d[\d.,]*", body):
         cands = numbers_in(tok)
-        if cands and not (cands & allowed):
+        if not cands or cands & q_nums:
+            continue
+        if not (cands & allowed) or (row_nums is not None and not (cands & row_nums)):
             bad.append(tok)
     return bad
 
@@ -69,7 +82,7 @@ def answer(question: str, k: int = 5, model: str | None = None) -> dict:
         if not cites:
             problems.append("the answer cites no excerpt")
         cited = "\n".join(hits[c - 1]["text"] for c in cites)
-        bad = ungrounded_numbers(text, cited)
+        bad = ungrounded_numbers(text, cited, question)
         if bad:
             problems.append(f"these figures are not in the cited excerpts: {', '.join(bad)}")
         if not problems:

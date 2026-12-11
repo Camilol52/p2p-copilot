@@ -11,6 +11,7 @@ Two privilege levels:
 from __future__ import annotations
 
 import contextlib
+import threading
 from functools import lru_cache
 from pathlib import Path
 from typing import Iterator
@@ -33,16 +34,26 @@ AGENT_TABLES = [
 ]
 
 
-@lru_cache(maxsize=1)
-def _server_uri() -> str:
-    if settings.database_url:
-        return settings.database_url
-    import pgserver  # imported lazily: not needed with an external database
+_init_lock = threading.Lock()
+_uri_cache: list[str] = []
 
-    pgdir = settings.data_dir / "pg"
-    pgdir.mkdir(parents=True, exist_ok=True)
-    srv = pgserver.get_server(str(pgdir), cleanup_mode=None)  # keep running between processes
-    return srv.get_uri()
+
+def _server_uri() -> str:
+    """Starts (or attaches to) the embedded server once per process; thread-safe for concurrent API requests."""
+    if _uri_cache:
+        return _uri_cache[0]
+    with _init_lock:
+        if not _uri_cache:
+            if settings.database_url:
+                _uri_cache.append(settings.database_url)
+            else:
+                import pgserver  # imported lazily: not needed with an external database
+
+                pgdir = settings.data_dir / "pg"
+                pgdir.mkdir(parents=True, exist_ok=True)
+                srv = pgserver.get_server(str(pgdir), cleanup_mode=None)  # keeps running between processes
+                _uri_cache.append(srv.get_uri())
+    return _uri_cache[0]
 
 
 def _uri(db: str | None = DB_NAME) -> str:
@@ -95,8 +106,15 @@ def agent_connection(timeout_ms: int = 5000) -> Iterator[psycopg.Connection]:
 
 
 @lru_cache(maxsize=1)
-def engine() -> Engine:
+def _engine() -> Engine:
     return create_engine(_uri().replace("postgresql://", "postgresql+psycopg://"), pool_pre_ping=True)
+
+
+def engine() -> Engine:
+    with _init_lock:
+        pass  # make sure the server URI is fully initialised before the first engine is cached
+    _server_uri()
+    return _engine()
 
 
 def read_df(sql: str, params: dict | None = None) -> pd.DataFrame:

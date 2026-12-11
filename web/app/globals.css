@@ -1,0 +1,89 @@
+@import "tailwindcss";
+
+/* Chart & UI tokens (reference data-viz palette: validated light/dark steps). */
+:root {
+  color-scheme: light;
+  --plane: #f6f6f4;
+  --surface: #ffffff;
+  --ink: #191919;
+  --ink-2: #666666;
+  --grid: #ececec;
+  --axis: #c2c2c2;
+  --hairline: rgba(11, 11, 11, 0.09);
+  --series-1: #257de0;
+  --good: #0aac23;
+  --good-text: #006c10;
+  --warning: #fbb315;
+  --serious: #f18a59;
+  --critical: #dc3c3d;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --plane: #0b0b0b;
+    --surface: #191919;
+    --ink: #efefef;
+    --ink-2: #9c9c9c;
+    --grid: #2a2a2a;
+    --axis: #474747;
+    --hairline: rgba(255, 255, 255, 0.10);
+    --series-1: #338ced;
+    --good-text: #53c556;
+  }
+}
+
+@theme inline {
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+body {
+  background: var(--plane);
+  color: var(--ink);
+  font-family: var(--font-geist-sans), system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: 1rem;
+}
+.chip {
+  border: 1px solid var(--hairline);
+  border-radius: 999px;
+  padding: 0.15rem 0.6rem;
+  font-size: 0.72rem;
+  color: var(--ink-2);
+}
+.chip:hover { color: var(--ink); }
+.btn {
+  border-radius: 0.6rem;
+  padding: 0.4rem 0.8rem;
+  font-size: 0.8rem;
+  font-weight: 500;
+  border: 1px solid var(--hairline);
+  background: var(--surface);
+  color: var(--ink);
+}
+.btn:hover:not(:disabled) { border-color: var(--axis); }
+.btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.btn-primary { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+.btn-primary:hover:not(:disabled) { opacity: 0.88; }
+.data-table { width: 100%; font-size: 0.78rem; border-collapse: collapse; }
+.data-table th {
+  text-align: left; font-weight: 500; color: var(--ink-2); padding: 0.4rem 0.5rem;
+  border-bottom: 1px solid var(--hairline); position: sticky; top: 0; background: var(--surface);
+}
+.data-table td { padding: 0.4rem 0.5rem; border-bottom: 1px solid var(--hairline); font-variant-numeric: tabular-nums; }
+.data-table tr:last-child td { border-bottom: none; }
+.badge {
+  display: inline-flex; align-items: center; gap: 0.3rem; border-radius: 999px; padding: 0.05rem 0.5rem;
+  font-size: 0.7rem; font-weight: 500; border: 1px solid var(--hairline); white-space: nowrap;
+}
+.dot { width: 0.5rem; height: 0.5rem; border-radius: 999px; display: inline-block; flex-shrink: 0; }
+/* iridescent brand accent (logo only) */
+.brand-mark {
+  background: conic-gradient(from 210deg, #7dd3fc, #a78bfa, #f0abfc, #fcd34d, #86efac, #7dd3fc);
+}
+.fade-in { animation: fade 0.25s ease-out; }
+@keyframes fade { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }

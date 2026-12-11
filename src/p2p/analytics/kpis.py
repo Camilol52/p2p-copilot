@@ -28,7 +28,7 @@ def spend_by_supplier(start: str = "2026-01-01", end: str = "2026-12-31") -> pd.
 
 def spend_by_month() -> pd.DataFrame:
     return read_df("""
-        select to_char(date_trunc('month', i.issue_date), 'YYYY-MM') month, s.code supplier,
+        select to_char(date_trunc('month', i.issue_date), 'YYYY-MM') as month, s.code supplier,
                round(sum(i.subtotal * fx.rate_to_usd), 2)::float spend_usd
         from invoices i join suppliers s using (supplier_id) join fx_rates fx on fx.currency=i.currency
         where i.invoice_id not in (select invoice_id from match_exceptions where type='duplicate_invoice')

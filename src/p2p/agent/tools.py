@@ -1,0 +1,269 @@
+"""Tools the agent can call. Each tool is a small, typed, tested function: the LLM chooses WHICH tool and WITH
+WHAT arguments; the numbers always come from code and SQL, never from the model's memory."""
+from __future__ import annotations
+
+import ast
+import json
+import operator
+import re
+from decimal import Decimal
+from typing import Any, Callable
+
+import pandas as pd
+
+from p2p.agent.sql_guard import SCHEMA_DOC, UnsafeSQL, validate
+from p2p.analytics import kpis
+from p2p.analytics.forecast import reorder_suggestions
+from p2p.analytics.procurement import draft_purchase_orders
+from p2p.db.conn import agent_connection, read_df
+from p2p.rag.search import detect_suppliers, search
+
+MAX_ROWS_TO_MODEL = 25
+SITES = {"bog": "BOG", "bogota": "BOG", "bogotá": "BOG", "mde": "MDE", "medellin": "MDE", "medellín": "MDE",
+         "mex": "MEX", "cdmx": "MEX", "mexico": "MEX", "méxico": "MEX", "ciudad de mexico": "MEX",
+         "ciudad de méxico": "MEX", "mexico city": "MEX"}
+
+
+class ToolError(ValueError):
+    pass
+
+
+def _site(v: str | None) -> str | None:
+    if not v:
+        return None
+    k = v.strip().lower()
+    if k in SITES:
+        return SITES[k]
+    raise ToolError(f"unknown site {v!r}; use BOG, MDE or MEX")
+
+
+def _supplier(v: str | None) -> str | None:
+    """Accepts a supplier code or (part of) its name."""
+    if not v:
+        return None
+    if re.fullmatch(r"SUP-[A-Z]{2}-\d{2}", v.strip().upper()):
+        return v.strip().upper()
+    ids, _ = detect_suppliers(v)
+    if not ids:
+        df = read_df("select code from suppliers where lower(name) like :n", {"n": f"%{v.strip().lower()}%"})
+        if len(df) == 1:
+            return df.code[0]
+        raise ToolError(f"unknown supplier {v!r}")
+    return read_df("select code from suppliers where supplier_id=:i", {"i": ids[0]}).code[0]
+
+
+def _date(v: str | None, default: str) -> str:
+    v = v or default
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", v):
+        raise ToolError(f"dates must be YYYY-MM-DD, got {v!r}")
+    return v
+
+
+def _table(df: pd.DataFrame) -> dict:
+    total = len(df)
+    df = df.head(MAX_ROWS_TO_MODEL)
+    for c in df.columns:
+        if df[c].dtype == object:
+            df[c] = df[c].map(lambda x: float(x) if isinstance(x, Decimal) else
+                              (x.isoformat() if hasattr(x, "isoformat") else x))
+    return {"rows": json.loads(df.to_json(orient="records", date_format="iso")), "total_rows": total,
+            "truncated": total > MAX_ROWS_TO_MODEL}
+
+
+# ---------------------------------------------------------------- tool implementations
+def business_overview() -> dict:
+    return kpis.overview()
+
+
+def spend_by_supplier(start_date: str | None = None, end_date: str | None = None) -> dict:
+    return _table(kpis.spend_by_supplier(_date(start_date, "2026-01-01"), _date(end_date, "2026-12-31")))
+
+
+def invoice_exceptions(supplier: str | None = None, exception_type: str | None = None) -> dict:
+    df = kpis.exceptions("open", _supplier(supplier), exception_type)
+    return {"summary": _table(kpis.exceptions_summary()) if not supplier and not exception_type else None,
+            **_table(df.drop(columns=["supplier_name"]))}
+
+
+def invoice_details(invoice_number: str) -> dict:
+    inv = read_df("""select i.invoice_id, i.invoice_number, s.code supplier, s.name supplier_name, i.po_number,
+                     i.issue_date, i.due_date, i.currency, i.subtotal::float, i.tax_total::float, i.total::float,
+                     i.status, i.source_format, i.extraction from invoices i left join suppliers s using (supplier_id)
+                     where upper(i.invoice_number) = upper(:n) order by i.invoice_id""", {"n": invoice_number.strip()})
+    if inv.empty:
+        raise ToolError(f"invoice {invoice_number} not found")
+    ids = inv.invoice_id.tolist()
+    lines = read_df("""select invoice_id, line_no, item_code, description, qty::float, unit_price::float,
+                       line_total::float, tax_rate::float from invoice_lines where invoice_id = any(:ids)
+                       order by invoice_id, line_no""", {"ids": ids})
+    exc = read_df("""select invoice_id, type, severity, expected, actual, amount_impact::float, message
+                     from match_exceptions where invoice_id = any(:ids)""", {"ids": ids})
+    return {"invoices": _table(inv)["rows"], "lines": _table(lines), "exceptions": _table(exc)["rows"]}
+
+
+def sales_by_category(start_date: str | None = None, end_date: str | None = None, site: str | None = None) -> dict:
+    return _table(kpis.sales_by_category(_date(start_date, "2026-01-01"), _date(end_date, "2026-12-31"), _site(site)))
+
+
+def top_products(n: int = 10, start_date: str | None = None, end_date: str | None = None,
+                 site: str | None = None) -> dict:
+    return _table(kpis.top_products(min(int(n), 25), _date(start_date, "2026-09-01"), _date(end_date, "2026-12-09"),
+                                    _site(site)))
+
+
+def inventory_health(kind: str = "stockout_risk", site: str | None = None) -> dict:
+    if kind == "slow_movers":
+        df = kpis.slow_movers()
+        if site:
+            df = df[df.site == _site(site)]
+        return _table(df)
+    if kind != "stockout_risk":
+        raise ToolError("kind must be 'stockout_risk' or 'slow_movers'")
+    df = reorder_suggestions(_site(site))
+    df = df[df.stockout_risk].sort_values("weeks_of_cover")
+    return _table(df[["site", "sku", "description", "supplier", "on_hand", "on_order", "weeks_of_cover",
+                      "suggested_qty"]])
+
+
+def supplier_performance() -> dict:
+    return _table(kpis.supplier_performance())
+
+
+def reorder_plan(site: str, supplier: str | None = None) -> dict:
+    df = reorder_suggestions(_site(site))
+    df = df[df.suggested_qty > 0]
+    if supplier:
+        df = df[df.supplier == _supplier(supplier)]
+    by_sup = df.groupby(["supplier", "currency"], as_index=False).agg(lines=("sku", "count"),
+                                                                      amount=("amount", "sum"))
+    return {"by_supplier": _table(by_sup)["rows"],
+            **_table(df[["supplier", "sku", "description", "on_hand", "on_order", "forecast_lt_review",
+                         "safety_stock", "suggested_qty", "unit_price", "amount", "currency"]])}
+
+
+def create_draft_purchase_orders(site: str, supplier: str | None = None) -> dict:
+    drafts = draft_purchase_orders(_site(site), _supplier(supplier), created_by="agent")
+    return {"drafts": drafts, "note": "Drafts only. Each one must be approved in the app by the required approver."}
+
+
+def contract_terms(supplier: str | None = None) -> dict:
+    """Structured terms registered for each supplier contract (exact values from the contract master)."""
+    df = read_df("""select s.code supplier, s.name, c.code contract, c.start_date, c.end_date, c.currency,
+                    c.payment_terms_days, c.price_tolerance_pct::float, s.lead_time_days, c.file_path
+                    from contracts c join suppliers s using (supplier_id)
+                    where (cast(:s as text) is null or s.code = cast(:s as text)) order by 1""",
+                 {"s": _supplier(supplier)})
+    return _table(df)
+
+
+def search_documents(question: str) -> dict:
+    hits = search(question, k=4)
+    return {"excerpts": [dict(ref=f"{h['title']} — {h['section']}", text=h["text"][:1500]) for h in hits]}
+
+
+def run_sql(query: str) -> dict:
+    try:
+        safe = validate(query)
+    except UnsafeSQL as e:
+        raise ToolError(f"query rejected: {e}") from e
+    with agent_connection() as c:
+        rows = c.execute(safe).fetchall()
+    return _table(pd.DataFrame(rows))
+
+
+_OPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv,
+        ast.Pow: operator.pow, ast.USub: operator.neg, ast.UAdd: operator.pos}
+
+
+def calculate(expression: str) -> dict:
+    """Safe arithmetic (no eval): + - * / ** and parentheses on numbers."""
+    def ev(n):
+        if isinstance(n, ast.Expression):
+            return ev(n.body)
+        if isinstance(n, ast.Constant) and isinstance(n.value, (int, float)):
+            return n.value
+        if isinstance(n, ast.BinOp) and type(n.op) in _OPS:
+            return _OPS[type(n.op)](ev(n.left), ev(n.right))
+        if isinstance(n, ast.UnaryOp) and type(n.op) in _OPS:
+            return _OPS[type(n.op)](ev(n.operand))
+        raise ToolError("only numbers and + - * / ** ( ) are allowed")
+    expr = expression.replace(",", "")
+    if len(expr) > 200:
+        raise ToolError("expression too long")
+    return {"expression": expression, "result": round(float(ev(ast.parse(expr, mode="eval"))), 4)}
+
+
+# ---------------------------------------------------------------- registry + JSON schemas for the model
+def _fn(name, desc, props=None, required=None):
+    return {"type": "function", "function": {"name": name, "description": desc, "parameters": {
+        "type": "object", "properties": props or {}, "required": required or []}}}
+
+
+S, D = {"type": "string"}, {"type": "string", "description": "YYYY-MM-DD"}
+SITE = {"type": "string", "description": "BOG (Bogotá), MDE (Medellín) or MEX (Mexico City)"}
+SUP = {"type": "string", "description": "supplier code (e.g. SUP-CO-01) or name"}
+
+TOOLS: dict[str, tuple[Callable[..., Any], dict]] = {
+    "business_overview": (business_overview, _fn(
+        "business_overview", "Headline KPIs: invoices, invoices with exceptions, money at risk (USD), spend YTD "
+        "(USD), draft and open purchase orders.")),
+    "spend_by_supplier": (spend_by_supplier, _fn(
+        "spend_by_supplier", "Purchases (invoice subtotal, USD) per supplier in a date range.",
+        {"start_date": D, "end_date": D})),
+    "invoice_exceptions": (invoice_exceptions, _fn(
+        "invoice_exceptions", "Open three-way-match exceptions (overcharges, duplicates, quantities billed but not "
+        "received, tax and arithmetic errors) with money at risk.",
+        {"supplier": SUP, "exception_type": {"type": "string", "enum": [
+            "price_over_contract", "qty_over_received", "duplicate_invoice", "tax_error", "arithmetic_error",
+            "unknown_item", "missing_po", "no_goods_receipt"]}})),
+    "invoice_details": (invoice_details, _fn(
+        "invoice_details", "One invoice by number: header, lines and exceptions.", {"invoice_number": S},
+        ["invoice_number"])),
+    "sales_by_category": (sales_by_category, _fn(
+        "sales_by_category", "Revenue, cost of goods and gross margin (USD) per product category.",
+        {"start_date": D, "end_date": D, "site": SITE})),
+    "top_products": (top_products, _fn(
+        "top_products", "Best-selling products by revenue (USD).",
+        {"n": {"type": "integer"}, "start_date": D, "end_date": D, "site": SITE})),
+    "inventory_health": (inventory_health, _fn(
+        "inventory_health", "Products at risk of stockout (cover below supplier lead time) or slow movers "
+        "(overstock).", {"kind": {"type": "string", "enum": ["stockout_risk", "slow_movers"]}, "site": SITE},
+        ["kind"])),
+    "supplier_performance": (supplier_performance, _fn(
+        "supplier_performance", "Per supplier: on-time delivery rate, fill rate and invoice accuracy.")),
+    "reorder_plan": (reorder_plan, _fn(
+        "reorder_plan", "What to buy now for a site, from the demand forecast, stock, open orders and safety "
+        "stock. Read-only.", {"site": SITE, "supplier": SUP}, ["site"])),
+    "create_draft_purchase_orders": (create_draft_purchase_orders, _fn(
+        "create_draft_purchase_orders", "Create DRAFT purchase orders from the reorder plan. Only when the user "
+        "explicitly asks to create/prepare orders. Drafts need human approval.", {"site": SITE, "supplier": SUP},
+        ["site"])),
+    "contract_terms": (contract_terms, _fn(
+        "contract_terms", "Exact registered contract terms per supplier: payment terms (days), invoice price "
+        "tolerance (%), lead time (days), validity. Use for these fields; use search_documents for other clauses.",
+        {"supplier": SUP})),
+    "search_documents": (search_documents, _fn(
+        "search_documents", "Search supplier contracts and the procurement policy (payment terms, tolerances, "
+        "penalties, prices agreed, approval rules...).", {"question": S}, ["question"])),
+    "run_sql": (run_sql, _fn(
+        "run_sql", "Read-only SQL for questions no other tool answers. " + SCHEMA_DOC, {"query": S}, ["query"])),
+    "calculate": (calculate, _fn(
+        "calculate", "Arithmetic on numbers taken from tool results (differences, sums, percentages).",
+        {"expression": S}, ["expression"])),
+}
+
+
+def schemas() -> list[dict]:
+    return [spec for _, spec in TOOLS.values()]
+
+
+def call(name: str, args: dict) -> dict:
+    if name not in TOOLS:
+        raise ToolError(f"unknown tool {name}")
+    fn, spec = TOOLS[name]
+    allowed = set(spec["function"]["parameters"]["properties"])
+    clean = {k: v for k, v in (args or {}).items() if k in allowed and v not in (None, "")}
+    missing = [r for r in spec["function"]["parameters"]["required"] if r not in clean]
+    if missing:
+        raise ToolError(f"missing argument(s): {', '.join(missing)}")
+    return fn(**clean)

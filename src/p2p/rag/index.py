@@ -42,7 +42,7 @@ def chunks_for(doc: dict, secs: list[dict]) -> list[dict]:
     out = []
     for s in secs:
         is_table = s["section"].startswith(("Anexo", "Annex"))
-        if is_table and len(s["lines"]) > ROWS_PER_CHUNK:
+        if is_table:  # tables keep one row per line (row-level grounding depends on it)
             header, rows = s["lines"][0], s["lines"][1:]
             for i in range(0, len(rows), ROWS_PER_CHUNK):
                 out.append(dict(section=s["section"], page=s["page"],
