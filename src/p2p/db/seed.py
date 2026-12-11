@@ -50,9 +50,9 @@ def seed(reset: bool = True, verbose: bool = True) -> dict:
         prod_id = {}
         for p in master["products"]:
             prod_id[p["sku"]] = c.execute(
-                """insert into products(sku,description,category,list_price_usd,supplier_id)
-                   values (%s,%s,%s,%s,%s) returning product_id""",
-                (p["sku"], p["description"], p["category"], p["list_price_usd"], sup_id[p["supplier"]])
+                """insert into products(sku,description,category,list_price_usd,pack_size,supplier_id)
+                   values (%s,%s,%s,%s,%s,%s) returning product_id""",
+                (p["sku"], p["description"], p["category"], p["list_price_usd"], p["pack"], sup_id[p["supplier"]])
             ).fetchone()["product_id"]
         for s in master["suppliers"]:
             doc = next(d for d in master["documents"] if d["supplier_code"] == s["code"])

@@ -36,6 +36,8 @@ BUYER = {"name": "Andina Home Retail S.A.S.", "tax_id": "901999888-1", "country"
          "address": "Av. Calle 100 # 19-61, Bogotá, Colombia"}
 BUYER_MX = {"name": "Andina Home Retail México S.A. de C.V.", "tax_id": "AHR210101MX5", "country": "MX",
             "address": "Av. Insurgentes Sur 1602, Ciudad de México, México"}
+LATE_PROB = {"SUP-CO-01": 0.06, "SUP-CO-02": 0.12, "SUP-CO-03": 0.04, "SUP-MX-01": 0.18,
+             "SUP-US-01": 0.25, "SUP-US-02": 0.10, "SUP-ES-01": 0.30, "SUP-ES-02": 0.15}
 ANOMALY_RATES = [  # (type, probability per invoice)
     ("price_over_contract", 0.045), ("qty_over_received", 0.04), ("duplicate_invoice", 0.02),
     ("arithmetic_error", 0.015), ("tax_error", 0.015), ("unknown_item", 0.012),
@@ -133,7 +135,9 @@ def main() -> None:
                 po_seq += 1
                 po = dict(po_number=f"PO-2026-{po_seq:05d}", supplier=s.code, site=site, order_date=d.isoformat(),
                           currency=s.currency, lines=lines, receipt=None)
-                rdate = d + timedelta(days=s.lead_time + rng.randint(-1, 3))
+                late = rng.random() < LATE_PROB[s.code]
+                delay = rng.randint(1, max(2, s.lead_time // 3)) if late else rng.randint(-2, 0)
+                rdate = d + timedelta(days=s.lead_time + delay)
                 if rdate <= today:
                     rec = []
                     for ln in lines:
@@ -172,7 +176,9 @@ def main() -> None:
     dd = last.groupby(["site", "StockCode"]).qty.sum() / 28.0
     inv_rows = []
     for (site, sku), v in dd.items():
-        days_cover = rng.choice([0, 1, 3]) if rng.random() < 0.12 else rng.uniform(5, 45)
+        u = rng.random()
+        days_cover = rng.choice([0, 1, 3]) if u < 0.12 else rng.uniform(100, 220) if u > 0.92 \
+            else rng.uniform(5, 45)
         inv_rows.append(dict(site=site, sku=sku, on_hand=round(v * days_cover), as_of=TODAY))
 
     # ---------- contracts, policy and RAG questions ----------

@@ -33,6 +33,7 @@ CREATE TABLE IF NOT EXISTS products (
     description  TEXT NOT NULL,
     category     TEXT NOT NULL,
     unit         TEXT NOT NULL DEFAULT 'EA',
+    pack_size    INT NOT NULL DEFAULT 1,
     list_price_usd NUMERIC(14, 2) NOT NULL,
     supplier_id  INT NOT NULL REFERENCES suppliers
 );
@@ -179,7 +180,10 @@ CREATE TABLE IF NOT EXISTS doc_chunks (
     page       INT,
     text       TEXT NOT NULL,
     embedding  vector(1024),
-    tsv        tsvector GENERATED ALWAYS AS (to_tsvector('simple', section || ' ' || text)) STORED
+    -- stemmed in both languages + exact tokens (SKUs, codes): 'payments' matches 'payment', 'pagos' matches 'pago'
+    tsv        tsvector GENERATED ALWAYS AS (to_tsvector('english', section || ' ' || text)
+                                            || to_tsvector('spanish', section || ' ' || text)
+                                            || to_tsvector('simple', section || ' ' || text)) STORED
 );
 CREATE INDEX IF NOT EXISTS doc_chunks_tsv ON doc_chunks USING gin (tsv);
 
@@ -191,4 +195,24 @@ CREATE TABLE IF NOT EXISTS audit_log (
     entity    TEXT NOT NULL,
     entity_id TEXT,
     details   JSONB NOT NULL DEFAULT '{}'::jsonb
+);
+
+CREATE TABLE IF NOT EXISTS forecasts (
+    site_id     INT NOT NULL REFERENCES sites,
+    product_id  INT NOT NULL REFERENCES products,
+    week_start  DATE NOT NULL,
+    yhat        NUMERIC(14, 2) NOT NULL,
+    model       TEXT NOT NULL,
+    PRIMARY KEY (site_id, product_id, week_start)
+);
+
+CREATE TABLE IF NOT EXISTS forecast_accuracy (
+    site_id     INT NOT NULL REFERENCES sites,
+    product_id  INT NOT NULL REFERENCES products,
+    model       TEXT NOT NULL,
+    mae         NUMERIC(14, 3) NOT NULL,
+    wape        NUMERIC(8, 4),
+    naive_mae   NUMERIC(14, 3) NOT NULL,
+    resid_std   NUMERIC(14, 3) NOT NULL,
+    PRIMARY KEY (site_id, product_id)
 );

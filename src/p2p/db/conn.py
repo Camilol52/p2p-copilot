@@ -29,7 +29,7 @@ AGENT_ROLE = "p2p_agent"
 AGENT_TABLES = [
     "fx_rates", "sites", "suppliers", "products", "contracts", "contract_prices", "purchase_orders",
     "po_lines", "goods_receipts", "gr_lines", "invoices", "invoice_lines", "match_exceptions", "sales",
-    "inventory", "documents", "doc_chunks",
+    "inventory", "documents", "doc_chunks", "forecasts", "forecast_accuracy",
 ]
 
 
