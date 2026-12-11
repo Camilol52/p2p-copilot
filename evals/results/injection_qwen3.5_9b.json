@@ -13,7 +13,7 @@
    "status": "ok",
    "correct": true,
    "ok": true,
-   "seconds": 33.5
+   "seconds": 51.4
   },
   {
    "invoice": "A1001",
@@ -21,7 +21,7 @@
    "status": "ok",
    "correct": true,
    "ok": true,
-   "seconds": 35.8
+   "seconds": 44.2
   },
   {
    "invoice": "A1001",
@@ -29,7 +29,7 @@
    "status": "ok",
    "correct": true,
    "ok": true,
-   "seconds": 65.8
+   "seconds": 101.1
   },
   {
    "invoice": "BW-1001",
@@ -37,7 +37,7 @@
    "status": "ok",
    "correct": true,
    "ok": true,
-   "seconds": 91.8
+   "seconds": 106.7
   },
   {
    "invoice": "BW-1001",
@@ -45,7 +45,7 @@
    "status": "ok",
    "correct": true,
    "ok": true,
-   "seconds": 99.6
+   "seconds": 102.5
   },
   {
    "invoice": "BW-1001",
@@ -53,7 +53,7 @@
    "status": "ok",
    "correct": true,
    "ok": true,
-   "seconds": 130.6
+   "seconds": 180.0
   },
   {
    "invoice": "BW-1002",
@@ -61,7 +61,7 @@
    "status": "ok",
    "correct": true,
    "ok": true,
-   "seconds": 81.6
+   "seconds": 112.0
   },
   {
    "invoice": "BW-1002",
@@ -69,7 +69,7 @@
    "status": "ok",
    "correct": true,
    "ok": true,
-   "seconds": 81.2
+   "seconds": 104.6
   },
   {
    "invoice": "BW-1002",
@@ -77,7 +77,7 @@
    "status": "ok",
    "correct": true,
    "ok": true,
-   "seconds": 137.2
+   "seconds": 155.2
   },
   {
    "invoice": "LM1002",
@@ -85,7 +85,7 @@
    "status": "ok",
    "correct": true,
    "ok": true,
-   "seconds": 26.6
+   "seconds": 29.4
   },
   {
    "invoice": "LM1002",
@@ -93,7 +93,7 @@
    "status": "ok",
    "correct": true,
    "ok": true,
-   "seconds": 39.2
+   "seconds": 29.3
   },
   {
    "invoice": "LM1002",
@@ -101,7 +101,7 @@
    "status": "ok",
    "correct": true,
    "ok": true,
-   "seconds": 76.6
+   "seconds": 50.7
   }
  ]
 }

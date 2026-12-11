@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 
+import { getSettings } from "./settings";
+
 // Calls the local FastAPI backend directly (it only listens on 127.0.0.1).
 export const API = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000";
 
 export function currentUser(): string {
-  if (typeof window === "undefined") return "ap_clerk";
-  return localStorage.getItem("p2p-user") ?? "ap_clerk";
+  return getSettings().role;
 }
 
 export class ApiError extends Error {
@@ -40,28 +41,48 @@ export async function post<T>(path: string, body: unknown): Promise<T> {
   );
 }
 
+/** Asks the API for a file and saves it through the browser. */
+export async function download(path: string, body: unknown, filename: string) {
+  const r = await fetch(`${API}${path}`, {
+    method: "POST", headers: { "Content-Type": "application/json", "X-User": currentUser() }, body: JSON.stringify(body),
+  });
+  if (!r.ok) return handle<never>(r);
+  const url = URL.createObjectURL(await r.blob());
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
 export async function upload<T>(path: string, file: File): Promise<T> {
   const fd = new FormData();
   fd.append("file", file);
   return handle<T>(await fetch(`${API}${path}`, { method: "POST", headers: { "X-User": currentUser() }, body: fd }));
 }
 
-export const fmtUSD = (v: number | null | undefined, digits = 0) =>
-  v == null ? "—" : `USD ${v.toLocaleString("en-US", { maximumFractionDigits: digits, minimumFractionDigits: digits })}`;
+// Numbers follow the interface language: 1,234.5 in English, 1.234,5 in Spanish (Colombia).
+const es = () => getSettings().lang === "es";
+const num = (v: number, min: number, max = min) =>
+  v.toLocaleString(es() ? "es-CO" : "en-US", { minimumFractionDigits: min, maximumFractionDigits: max });
 
-export const fmtNum = (v: number | null | undefined, digits = 0) =>
-  v == null ? "—" : v.toLocaleString("en-US", { maximumFractionDigits: digits, minimumFractionDigits: digits });
+export const fmtNum = (v: number | null | undefined, digits = 0) => (v == null ? "—" : num(v, digits));
+export const fmtUSD = (v: number | null | undefined, digits = 0) => (v == null ? "—" : `USD ${num(v, digits)}`);
+export const fmtMoney = (v: number | null | undefined, cur: string) => (v == null ? "—" : `${cur} ${num(v, 2)}`);
+export const fmtPct = (ratio: number, digits = 1) => `${num(ratio * 100, digits)}${es() ? "\u00a0" : ""}%`;
 
-export const fmtMoney = (v: number | null | undefined, cur: string) =>
-  v == null ? "—" : `${cur} ${v.toLocaleString("en-US", { maximumFractionDigits: 2, minimumFractionDigits: 2 })}`;
-
-export const fmtCOP = (v: number | null | undefined) => {
-  if (v == null) return "—";
-  if (v >= 1e12) return `COP ${(v / 1e12).toLocaleString("en-US", { maximumFractionDigits: 2 })} T`;
-  if (v >= 1e9) return `COP ${(v / 1e9).toLocaleString("en-US", { maximumFractionDigits: 1 })} B`;
-  if (v >= 1e6) return `COP ${(v / 1e6).toLocaleString("en-US", { maximumFractionDigits: 1 })} M`;
-  return `COP ${v.toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
-};
+/** Short scale in English (T, B, M); in Spanish a "billón" is a million millions, so units are spelled to avoid mistakes. */
+export function fmtShort(v: number) {
+  const [T, B, M, K] = es() ? [" bill.", " mil M", " M", " mil"] : ["T", "B", "M", "K"];
+  if (v >= 1e12) return num(v / 1e12, 0, 2) + T;
+  if (v >= 1e9) return num(v / 1e9, 0, 1) + B;
+  if (v >= 1e6) return num(v / 1e6, 0, 1) + M;
+  if (v >= 1e4) return num(v / 1e3, 0) + K;
+  return num(v, 0);
+}
+export const fmtCOP = (v: number | null | undefined) => (v == null ? "—" : `COP ${v >= 1e6 ? fmtShort(v) : num(v, 0)}`);
 
 /** Subscribes to the API's Server-Sent Events stream; returns the latest snapshot and connection state. */
 export function useLive<T>(path = "/api/live") {

@@ -3,6 +3,8 @@ import { useEffect, useRef, useState } from "react";
 
 import { post } from "@/lib/api";
 import { Lang, t } from "@/lib/i18n";
+import { play } from "@/lib/sound";
+import { L, message } from "@/lib/translate";
 
 type Step = { step: number; tool: string; args: Record<string, unknown>; ok: boolean; seconds: number; result_preview?: string };
 type Reply = { answer: string; verified: boolean; warning: string | null; trace: Step[]; seconds: number; model: string; error?: string };
@@ -26,7 +28,7 @@ const SUGGESTIONS: Record<Lang, string[]> = {
 };
 
 const TOOL_LABEL: Record<string, string> = {
-  verifier: "verifier: figures not found in data → asked to use tools",
+  verifier: "verifier",
 };
 
 function Markdownish({ text }: { text: string }) {
@@ -60,8 +62,8 @@ export default function Copilot({ lang }: { lang: Lang }) {
   }, [busy]);
 
   const send = async (q: string) => {
-    if (!q.trim() || busy) return;
-    const history = msgs.slice(-6).map((m) => ({ role: m.role, content: m.content }));
+    if (q.trim().length < 2 || busy) return;
+    const history = msgs.filter((m) => !m.reply || (m.reply.verified && m.reply.answer)).slice(-6).map((m) => ({ role: m.role, content: m.content }));
     setMsgs((m) => [...m, { role: "user", content: q }]);
     setInput("");
     setBusy(true);
@@ -69,8 +71,10 @@ export default function Copilot({ lang }: { lang: Lang }) {
     try {
       const r = await post<Reply>("/api/chat", { question: q, history });
       setMsgs((m) => [...m, { role: "assistant", content: r.answer || r.error || "", reply: r }]);
+      play("receive");
     } catch (e) {
-      setMsgs((m) => [...m, { role: "assistant", content: `⚠️ ${e instanceof Error ? e.message : e}` }]);
+      setMsgs((m) => [...m, { role: "assistant", content: message(String(e), lang) }]);
+      play("error");
     } finally {
       setBusy(false);
     }
@@ -83,9 +87,10 @@ export default function Copilot({ lang }: { lang: Lang }) {
           {msgs.length === 0 && (
             <div className="py-10 text-center">
               <span className="brand-mark mx-auto mb-4 block h-10 w-10 rounded-xl" aria-hidden />
-              <p className="text-sm font-medium">Ask in English or Spanish.</p>
+              <p className="text-sm font-medium">{L(lang, "Ask in English or Spanish.", "Pregunta en español o en inglés.")}</p>
               <p className="mx-auto mt-1 max-w-md text-xs text-[var(--ink-2)]">
-                The copilot answers with figures computed by SQL and the forecast models, cites contract clauses, and can draft purchase orders. It cannot approve, pay or change records.
+                {L(lang, "It answers with figures computed from the data, cites contract clauses and can draft purchase orders. It cannot approve, pay or change records.",
+                  "Responde con cifras calculadas sobre los datos, cita cláusulas de los contratos y puede preparar borradores de órdenes. No puede aprobar, pagar ni cambiar registros.")}
               </p>
             </div>
           )}
@@ -101,7 +106,7 @@ export default function Copilot({ lang }: { lang: Lang }) {
                       <span className="dot" style={{ background: m.reply.verified ? "var(--good)" : "var(--warning)" }} />
                       {m.reply.verified ? t("verified", lang) : t("unverified", lang)}
                     </span>
-                    <span>{m.reply.seconds}s · {m.reply.model}</span>
+                    <span>{Math.round(m.reply.seconds)} s · {m.reply.model}</span>
                   </div>
                 )}
                 {m.reply && m.reply.trace.length > 0 && (
@@ -124,16 +129,19 @@ export default function Copilot({ lang }: { lang: Lang }) {
           {busy && <div className="text-xs text-[var(--ink-2)]">{t("thinking", lang)} {elapsed}s</div>}
           <div ref={end} />
         </div>
-        <form className="mt-4 flex gap-2" onSubmit={(e) => { e.preventDefault(); send(input); }}>
-          <input value={input} onChange={(e) => setInput(e.target.value)} placeholder={t("ask", lang)} maxLength={2000}
+        <form className="mt-4 flex gap-2" data-chat onSubmit={(e) => { e.preventDefault(); send(input); }}>
+          <input value={input} onChange={(e) => setInput(e.target.value)} placeholder={t("ask", lang)} aria-label={t("ask", lang)} maxLength={2000}
             className="field flex-1" />
-          <button className="btn btn-primary" disabled={busy || !input.trim()}>{t("send", lang)}</button>
+          <button className="btn btn-primary" data-sound="send" disabled={busy || input.trim().length < 2}>{t("send", lang)}</button>
         </form>
       </section>
       <aside className="space-y-2">
-        <p className="px-1 text-xs font-medium text-[var(--ink-2)]">Try</p>
+        <div className="flex items-center justify-between px-1 text-xs font-medium text-[var(--ink-2)]">
+          <span>{L(lang, "Try", "Prueba con")}</span>
+          {msgs.length > 0 && <button className="chip" disabled={busy} onClick={() => setMsgs([])}>{L(lang, "New chat", "Chat nuevo")}</button>}
+        </div>
         {SUGGESTIONS[lang].map((s) => (
-          <button key={s} className="card w-full p-3.5 text-left text-xs transition-transform hover:-translate-y-0.5" disabled={busy} onClick={() => send(s)}>{s}</button>
+          <button key={s} className="card w-full p-3.5 text-left text-xs transition-transform hover:-translate-y-0.5" data-sound="send" disabled={busy} onClick={() => send(s)}>{s}</button>
         ))}
       </aside>
     </div>

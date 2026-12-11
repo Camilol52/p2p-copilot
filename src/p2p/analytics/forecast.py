@@ -106,6 +106,8 @@ def reorder_suggestions(site_code: str | None = None, service_level_z: float = 1
                su.name supplier_name, su.lead_time_days, su.currency, cp.agreed_price,
                coalesce(i.on_hand,0)::float on_hand, coalesce(o.qty,0)::float on_order,
                fa.resid_std::float sigma, fa.model,
+               exists (select 1 from purchase_orders dp join po_lines dl using (po_id) where dp.status='draft'
+                       and dp.site_id=s.site_id and dl.product_id=p.product_id) in_draft,
                (select array_agg(yhat::float order by week_start) from fc
                  where fc.site_id=s.site_id and fc.product_id=p.product_id) weekly
         from sites s cross join products p
@@ -136,7 +138,7 @@ def reorder_suggestions(site_code: str | None = None, service_level_z: float = 1
                         unit_price=float(r.agreed_price), amount=round(qty * float(r.agreed_price), 2),
                         weeks_of_cover=None if cover_weeks is None else round(cover_weeks, 1),
                         stockout_risk=bool(cover_weeks is not None and cover_weeks < r.lead_time_days / 7.0),
-                        model=r.model))
+                        in_draft=bool(r.in_draft), model=r.model))
     return pd.DataFrame(out)
 
 

@@ -6,6 +6,7 @@ import ast
 import json
 import operator
 import re
+from datetime import date
 from decimal import Decimal
 from typing import Any, Callable
 
@@ -17,6 +18,7 @@ from p2p.analytics.forecast import reorder_suggestions
 from p2p.analytics.procurement import draft_purchase_orders
 from p2p.db.conn import agent_connection, read_df
 from p2p.rag.search import detect_suppliers, search
+from p2p.reports.build import _MONEY as SALES_MONEY, _sales as sales_query
 
 MAX_ROWS_TO_MODEL = 25
 SITES = {"bog": "BOG", "bogota": "BOG", "bogotá": "BOG", "mde": "MDE", "medellin": "MDE", "medellín": "MDE",
@@ -102,7 +104,23 @@ def invoice_details(invoice_number: str) -> dict:
 
 
 def sales_by_category(start_date: str | None = None, end_date: str | None = None, site: str | None = None) -> dict:
-    return _table(kpis.sales_by_category(_date(start_date, "2026-01-01"), _date(end_date, "2026-12-31"), _site(site)))
+    """Totals are computed here, never left for the model to add up: that is where it made mistakes."""
+    a, b, code = _date(start_date, "2026-01-01"), _date(end_date, "2026-12-31"), _site(site)
+
+    def part(df: pd.DataFrame, keys: list[str]) -> list[dict]:
+        df = df.assign(gross_profit_usd=df.profit, gross_margin_pct=(100 * df.profit / df.revenue).round(1))
+        df = df.rename(columns={"revenue": "revenue_usd", "cost": "cogs_usd"})
+        cols = [*keys, "revenue_usd", "cogs_usd", "gross_profit_usd", "gross_margin_pct"]
+        return _table(df[cols].round(2).sort_values("month" if "month" in keys else "gross_profit_usd", ascending="month" in keys))["rows"]
+
+    a_, b_ = date.fromisoformat(a), date.fromisoformat(b)
+    total = sales_query(SALES_MONEY, "", a_, b_, code, None)
+    if pd.isna(total.revenue[0]):
+        raise ToolError("no sales in that period; sales run from 2024-12-01 to 2026-12-09")
+    return {"period": f"{a} to {b}", "site": code or "all sites together", "TOTAL": part(total, [])[0],
+            "by_category": part(sales_query(f"p.category, {SALES_MONEY}", "group by 1", a_, b_, code, None), ["category"]),
+            "by_site": part(sales_query(f"si.code site, {SALES_MONEY}", "group by 1", a_, b_, code, None), ["site"]),
+            "by_month": part(sales_query(f"to_char(sa.sale_date, 'YYYY-MM') as month, {SALES_MONEY}", "group by 1", a_, b_, code, None), ["month"])}
 
 
 def top_products(n: int = 10, start_date: str | None = None, end_date: str | None = None,
@@ -126,7 +144,12 @@ def inventory_health(kind: str = "stockout_risk", site: str | None = None) -> di
 
 
 def supplier_performance() -> dict:
-    return _table(kpis.supplier_performance())
+    df = kpis.supplier_performance().sort_values("on_time_rate")
+    for c in ("on_time_rate", "fill_rate", "invoice_accuracy"):
+        df[c.replace("_rate", "") + "_pct"] = (100 * df.pop(c)).round(1)
+    worst, best = (df[df.on_time_pct == v][["supplier", "name", "on_time_pct"]].to_dict("records")
+                   for v in (df.on_time_pct.min(), df.on_time_pct.max()))
+    return {"least_punctual": worst, "most_punctual": best, "order": "least punctual first", **_table(df)}
 
 
 def reorder_plan(site: str, supplier: str | None = None) -> dict:
@@ -143,6 +166,8 @@ def reorder_plan(site: str, supplier: str | None = None) -> dict:
 
 def create_draft_purchase_orders(site: str, supplier: str | None = None) -> dict:
     drafts = draft_purchase_orders(_site(site), _supplier(supplier), created_by="agent")
+    if not drafts:
+        return {"drafts": [], "note": "No new drafts: nothing to buy, or every item is already in a draft awaiting approval."}
     return {"drafts": drafts, "note": "Drafts only. Each one must be approved in the app by the required approver."}
 
 
@@ -220,14 +245,17 @@ TOOLS: dict[str, tuple[Callable[..., Any], dict]] = {
         "invoice_details", "One invoice by number: header, lines and exceptions.", {"invoice_number": S},
         ["invoice_number"])),
     "sales_by_category": (sales_by_category, _fn(
-        "sales_by_category", "Revenue, cost of goods and gross margin (USD) per product category.",
+        "sales_by_category", "Sales revenue, cost of goods, gross profit (earnings, ganancias) and margin "
+        "in USD for a period: grand TOTAL, by category, by site and by month. One call without site covers all sites.",
         {"start_date": D, "end_date": D, "site": SITE})),
     "top_products": (top_products, _fn(
         "top_products", "Best-selling products by revenue (USD).",
         {"n": {"type": "integer"}, "start_date": D, "end_date": D, "site": SITE})),
     "inventory_health": (inventory_health, _fn(
         "inventory_health", "Products at risk of stockout (cover below supplier lead time) or slow movers "
-        "(overstock).", {"kind": {"type": "string", "enum": ["stockout_risk", "slow_movers"]}, "site": SITE},
+        "(overstock).", {"kind": {"type": "string", "enum": ["stockout_risk", "slow_movers"], "description":
+            "stockout_risk: may run out soon (agotarse, quedarse sin stock). slow_movers: too much stock that barely "
+            "sells (exceso, baja rotación)"}, "site": SITE},
         ["kind"])),
     "supplier_performance": (supplier_performance, _fn(
         "supplier_performance", "Per supplier: on-time delivery rate, fill rate and invoice accuracy.")),
@@ -251,6 +279,9 @@ TOOLS: dict[str, tuple[Callable[..., Any], dict]] = {
         "calculate", "Arithmetic on numbers taken from tool results (differences, sums, percentages).",
         {"expression": S}, ["expression"])),
 }
+
+# tools the routing step may not pick: one writes (only on an explicit request), the other is no data source
+NOT_SOURCES = {"create_draft_purchase_orders", "calculate"}
 
 
 def schemas() -> list[dict]:

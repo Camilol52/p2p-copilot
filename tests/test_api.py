@@ -1,4 +1,5 @@
 """API tests on the seeded database (no LLM needed). Run after `python -m p2p.cli setup`."""
+import pytest
 from fastapi.testclient import TestClient
 
 from p2p.api.main import app
@@ -32,10 +33,28 @@ def test_upload_rejects_fake_pdf():
     assert r.status_code == 400
 
 
-def test_draft_and_segregation_of_duties():
+@pytest.fixture
+def clean_drafts():
+    """Drafts left by someone using the demo would make 'create drafts' return nothing; remove what the test creates."""
+    from p2p.db.conn import connection
+
+    def wipe(where):
+        with connection() as conn:
+            conn.execute(f"delete from po_lines where po_id in (select po_id from purchase_orders where {where})")
+            conn.execute(f"delete from purchase_orders where {where}")
+    with connection() as conn:
+        last = conn.execute("select max(po_id) m from purchase_orders").fetchone()["m"]
+    wipe("status='draft' and site_id=(select site_id from sites where code='BOG')")
+    yield
+    wipe(f"po_id > {last}")
+
+
+def test_draft_and_segregation_of_duties(clean_drafts):
     drafts = c.post("/api/purchase-orders/draft", json={"site": "BOG"}, headers={"X-User": "head_of_procurement"}).json()
     assert drafts, "expected at least one draft"
     po = drafts[0]["po_number"]
+    # asking again does not order the same items twice
+    assert c.post("/api/purchase-orders/draft", json={"site": "BOG"}, headers={"X-User": "head_of_procurement"}).json() == []
     # the creator cannot approve their own draft
     r = c.post(f"/api/purchase-orders/{po}/decision", json={"approve": True}, headers={"X-User": "head_of_procurement"})
     assert r.status_code == 403

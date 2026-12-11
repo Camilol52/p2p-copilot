@@ -9,11 +9,12 @@ import re
 import uuid
 from datetime import date
 from pathlib import Path
+from typing import Literal
 
 import pandas as pd
 from fastapi import Depends, FastAPI, File, Header, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
 
 from p2p import llm
@@ -25,6 +26,8 @@ from p2p.config import settings
 from p2p.db.conn import audit, connection, read_df
 from p2p.ingest.pipeline import MAX_BYTES, ingest_file
 from p2p.rag.answer import answer as ask_docs
+from p2p.reports import build as build_report, options as report_options
+from p2p.reports.files import to_pdf, to_xlsx
 
 app = FastAPI(title="P2P Copilot API", version="0.1.0")
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:3010", "http://127.0.0.1:3010", "http://localhost:3000"],
@@ -317,6 +320,57 @@ def document_file(doc_id: int):
 def audit_log(limit: int = 100):
     return records(read_df("select audit_id, ts, actor, action, entity, entity_id, details::text details "
                            "from audit_log order by audit_id desc limit :l", {"l": min(limit, 500)}))
+
+
+# ------------------------------------------------------------------ reports
+class ReportRequest(BaseModel):
+    kind: Literal["executive", "profit", "spend", "invoices", "suppliers", "stock"]
+    start: date
+    end: date
+    lang: Literal["en", "es"] = "en"
+    site: Literal["BOG", "MDE", "MEX"] | None = None
+    supplier: str | None = Field(default=None, max_length=20)
+    category: str | None = Field(default=None, max_length=60)
+
+
+class ReportFileRequest(ReportRequest):
+    format: Literal["pdf", "xlsx"]
+    company: str = Field(default="", max_length=60)
+    author: str = Field(default="", max_length=80)
+
+
+def _report(b: ReportRequest) -> dict:
+    try:
+        return build_report(b.kind, b.start, b.end, b.lang, b.site, b.supplier, b.category)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/reports/options")
+def reports_options():
+    return report_options()
+
+
+@app.post("/api/reports")
+def report(body: ReportRequest):
+    return _report(body)
+
+
+@app.post("/api/reports/file")
+def report_file(body: ReportFileRequest, user: str = Depends(current_user)):
+    r = _report(body)
+    data = (to_pdf if body.format == "pdf" else to_xlsx)(r, body.company, body.author)
+    with connection() as c:
+        audit(c, user, "report_export", "report", None, {"report": body.kind, "format": body.format, "start": body.start.isoformat(),
+                                                         "end": body.end.isoformat(), "filters": r["filters"]})
+    mime = "application/pdf" if body.format == "pdf" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    return Response(data, media_type=mime)
+
+
+@app.post("/api/demo/reset")
+def demo_reset(user: str = Depends(current_user)):
+    from p2p.demo import reset
+    return reset(user)
 
 
 @app.get("/api/approval-rule")

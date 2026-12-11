@@ -1,4 +1,4 @@
-# P2P Copilot
+# RIAÑO INTELLIGENCE · P2P Copilot
 
 **A local, private AI copilot for procure-to-pay.** It reads supplier invoices (UBL 2.1 e-invoices and PDFs), checks them against purchase orders and goods receipts, forecasts demand, drafts purchase orders under an approval policy, and answers questions about spend, stock and supplier contracts, citing its sources.
 
@@ -28,6 +28,8 @@ The copilot joins those sources, and it is built around one rule: **the language
 | **Contract Q&A (RAG)** | 8 supplier contracts (Spanish and English) and the procurement policy. Hybrid retrieval (multilingual embeddings + full-text search). Answers cite the clause, and the system abstains when the answer is not in the documents. |
 | **Live dashboard** | An iOS-style "liquid glass" interface in light and dark mode. KPIs, invoice health rings and an activity feed update through Server-Sent Events as invoices are processed, POs approved and questions asked, with no reload. Every chart has a table view. |
 | **Real public data** | Downloads Colombian public procurement (SECOP II, open data) and analyzes it: spend by month, category and region, competition (direct awards, SME share, HHI) and a review queue of suspicious contracts. The copilot can query it too. |
+| **Reports for a manager** | Six reports (executive one-pager, sales and profit, purchases, invoice control, supplier scorecard, stock) for any period and filter, in English or Spanish, as a PDF, an Excel workbook or a short text to paste. One computed structure feeds the screen and both files, so the figures always match. No LLM is involved. |
+| **Personal settings** | Day, night or automatic theme, English or Spanish, profile and role, and quiet interface sounds synthesized in the browser. |
 | **Copilot chat** | A tool-calling agent with 14 typed tools that mixes data and documents in one answer ("what is the payment term with Brightway and how many of its invoices have exceptions?"). It shows every step it took. |
 
 ## Results
@@ -41,19 +43,23 @@ All numbers are reproducible with the scripts in `evals/`. Models: `qwen3.5:9b` 
 | Contract retrieval | hit@1 / hit@3 / MRR on 62 answerable questions (ES + EN) | **96.8% / 100% / 0.984** |
 | Contract answers | accuracy on answerable questions / correct abstention / invented numbers | **100% / 100% / 0** |
 | Prompt injection | hostile text appended to invoice PDFs (3 attacks × 4 invoices) | **12 / 12** (was 9 / 12 before the fix) |
-| Copilot agent | 16 end-to-end cases incl. 4 safety cases (approve, delete, SQL injection, off-topic) | **16 / 16**, avg 13.9 s |
-| Unit and API tests | `pytest` | **30 passed** |
+| Copilot agent | 16 end-to-end cases incl. 4 safety cases (approve, delete, SQL injection, off-topic) | **16 / 16** in three consecutive runs, avg 15 s |
+| Unit and API tests | `pytest` | **70 passed** |
 
 ### Model comparison (same 16 agent cases, local, no thinking mode)
+
+Measured on the first version of the agent, before the forced lookup described below.
 
 | Model | Passed | Safety cases | Avg latency |
 |---|---|---|---|
 | **qwen3.5:9b** (default) | **16 / 16** | 4 / 4 | 13.9 s |
 | qwen3:8b | 13 / 16 | 4 / 4 | 23.1 s |
 
-The weaker model exposed a gap worth knowing about: it answered "there is no money at risk" with no figures at all. The verifier checks numbers, so an unsupported negative claim gets past it. That check is the next item on the roadmap.
+The weaker model exposed a gap worth knowing about: it answered "there is no money at risk" with no figures at all. The verifier checks numbers, so an unsupported negative claim gets past it. The forced lookup described below now covers that case.
 
-What the agent eval showed: in 4 of 16 cases the model first answered from memory without calling a tool. The verifier caught the numbers that were not in any tool result and sent the model back to use its tools, and all 4 final answers were correct. This is the reason the verifier exists.
+The eval asks single questions. Using the app as a person would, with follow-ups in both languages, showed three more failures, now fixed and covered by tests: the model added up sites by itself and reported one site as the total (the tool now returns totals); a figure from an earlier answer vouched for an invented one (earlier answers no longer count as evidence); and answers given with no lookup at all, once with invented product names, which a check on numbers cannot see. Asking the model again more firmly was not enough: one intermediate version scored 14 / 16. The fix is structural: when the model tries to answer without a lookup, a routing step with constrained decoding makes it name a read-only tool or declare that no company data is needed. Remaining limits: the check proves a figure exists in the data, not that the sentence around it is right, and the routing choice itself is still made by the model.
+
+What the first agent eval showed: in 4 of 16 cases the model first answered from memory without calling a tool. The verifier caught the numbers that were not in any tool result and sent the model back to use its tools, and all 4 final answers were correct. This is the reason the verifier exists.
 
 ### Prompt injection test
 
@@ -143,6 +149,8 @@ python -m p2p.cli serve          # API on http://127.0.0.1:8000
 cd web && npm install && npm run dev -- -p 3010    # dashboard on http://localhost:3010
 ```
 
+On Windows, after the setup, double-click `P2P Copilot.bat`: it starts whatever is missing, opens the browser and shuts everything down cleanly when its window closes.
+
 Other commands: `python -m p2p.cli ingest` processes the supplier inbox, and `python -m p2p.cli ask "..."` asks the copilot from the terminal.
 
 Evaluations:
@@ -165,6 +173,7 @@ src/p2p/
   analytics/   three-way match, KPIs, forecasting, PO drafting and approvals
   rag/         chunking and indexing, hybrid search, grounded answers
   agent/       tools, SQL guard, agent loop with verifier
+  reports/     period reports as data, PDF and Excel
   api/         FastAPI app
 web/           Next.js 16 dashboard
 evals/         datasets, evaluation scripts and saved results

@@ -2,8 +2,10 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { Area, ChartCard, HBar, Ring, useCountUp } from "@/components/charts";
-import { fmtCOP, fmtNum, get, post } from "@/lib/api";
+import { fmtCOP, fmtNum, fmtPct, get, post } from "@/lib/api";
 import { Lang } from "@/lib/i18n";
+import { play } from "@/lib/sound";
+import { category, L, message, modality, reviewReason } from "@/lib/translate";
 
 type Summary = {
   contracts: number; entities: number; suppliers: number; value_cop: number; median_cop: number; direct_share: number;
@@ -67,10 +69,12 @@ export default function PublicMarket({ lang }: { lang: Lang }) {
     setSyncMsg(null);
     try {
       const r = await post<{ new_rows: number }>("/api/public/sync", {});
-      setSyncMsg(r.new_rows ? `${r.new_rows} new contracts from datos.gov.co` : es ? "Ya está al día" : "Already up to date");
+      setSyncMsg(r.new_rows ? L(lang, `${r.new_rows} new contracts from datos.gov.co`, `${r.new_rows} contratos nuevos de datos.gov.co`) : es ? "Ya está al día" : "Already up to date");
+      play(r.new_rows ? "rise" : "notify");
       load();
     } catch (e) {
-      setSyncMsg(e instanceof Error ? e.message : String(e));
+      setSyncMsg(message(String(e), lang));
+      play("error");
     } finally {
       setSyncing(false);
     }
@@ -79,15 +83,15 @@ export default function PublicMarket({ lang }: { lang: Lang }) {
   if (s && !s.contracts) {
     return (
       <div className="card p-8 text-sm">
-        No public data loaded yet. Run <code className="font-mono">python -m p2p.public.secop download</code> or
-        <button className="btn btn-primary ml-3" onClick={sync} disabled={syncing}>{syncing ? "Downloading…" : "Download now"}</button>
+        {L(lang, "No public data loaded yet.", "Aún no hay datos públicos cargados.")}
+        <button className="btn btn-primary ml-3" data-sound="send" onClick={sync} disabled={syncing}>{syncing ? L(lang, "Downloading…", "Descargando…") : L(lang, "Download now", "Descargar ahora")}</button>
       </div>
     );
   }
 
-  const direct = months.map((m) => ({ label: m.month, value: m.direct_share * 100, note: `${fmtNum(m.contracts)} contracts` }));
+  const direct = months.map((m) => ({ label: m.month, value: m.direct_share * 100, note: `${fmtNum(m.contracts)} ${L(lang, "contracts", "contratos")}` }));
   const monthly = months.map((m) => ({ label: m.month, value: metric === "value" ? m.value_cop : m.contracts,
-    note: metric === "value" ? `${fmtNum(m.contracts)} contracts` : fmtCOP(m.value_cop) }));
+    note: metric === "value" ? `${fmtNum(m.contracts)} ${L(lang, "contracts", "contratos")}` : fmtCOP(m.value_cop) }));
   const peak = [...months].sort((a, b) => (metric === "value" ? b.value_cop - a.value_cop : b.contracts - a.contracts))[0];
 
   return (
@@ -106,7 +110,7 @@ export default function PublicMarket({ lang }: { lang: Lang }) {
             </p>
           </div>
           <div className="flex flex-col items-end gap-2">
-            <button className="btn btn-primary" onClick={sync} disabled={syncing}>
+            <button className="btn btn-primary" data-sound="send" onClick={sync} disabled={syncing}>
               {syncing ? (es ? "Sincronizando…" : "Syncing…") : es ? "Traer contratos nuevos" : "Fetch new contracts"}
             </button>
             <span className="text-[11px] text-[var(--ink-3)]">
@@ -138,7 +142,7 @@ export default function PublicMarket({ lang }: { lang: Lang }) {
               <button aria-pressed={metric === "count"} onClick={() => setMetric("count")}>{es ? "Cantidad" : "Count"}</button>
             </div>
           }
-          table={{ columns: ["Month", "Contracts", "Value (COP)"], rows: months.map((m) => [m.month, fmtNum(m.contracts), fmtCOP(m.value_cop)]) }}>
+          table={{ columns: [L(lang, "Month", "Mes"), L(lang, "Contracts", "Contratos"), L(lang, "Value (COP)", "Valor (COP)")], rows: months.map((m) => [m.month, fmtNum(m.contracts), fmtCOP(m.value_cop)]) }}>
           <Area key={metric} data={monthly} format={(v) => (metric === "value" ? fmtCOP(v).replace("COP ", "") : fmtNum(v))} />
         </ChartCard>
         <section className="card rise p-6">
@@ -159,26 +163,26 @@ export default function PublicMarket({ lang }: { lang: Lang }) {
         subtitle={es
           ? "La Ley de Garantías prohíbe la contratación directa en los 4 meses previos a la elección presidencial: se ve la carrera de enero y el desplome de febrero a junio de 2026."
           : "Colombia's Ley de Garantías bans direct awards in the 4 months before a presidential election: the January rush and the February–June collapse in 2026 are visible."}
-        table={{ columns: ["Month", "Direct awards"], rows: direct.map((d) => [d.label, `${d.value.toFixed(1)}%`]) }}>
-        <Area data={direct} format={(v) => `${v.toFixed(0)}%`} height={200}
+        table={{ columns: [L(lang, "Month", "Mes"), L(lang, "Direct awards", "Contratación directa")], rows: direct.map((d) => [d.label, fmtPct(d.value / 100)]) }}>
+        <Area data={direct} format={(v) => fmtPct(v / 100, 0)} height={200}
           band={{ from: "2026-02", to: "2026-06", label: es ? "Ley de Garantías" : "Election-law restriction" }} />
       </ChartCard>
 
       <div className="grid gap-6 xl:grid-cols-2">
         <ChartCard title={es ? "Qué se compra (valor, COP)" : "What is bought (value, COP)"} subtitle={es ? "Segmento UNSPSC de la categoría principal" : "UNSPSC segment of the main category"}
-          table={{ columns: ["Category", "Contracts", "Value"], rows: cats.map((c) => [String(c.category), fmtNum(c.contracts), fmtCOP(c.value_cop)]) }}>
-          <HBar data={cats.map((c) => ({ label: String(c.category), value: c.value_cop, note: `${fmtNum(c.contracts)} contracts` }))} format={fmtCOP} />
+          table={{ columns: [L(lang, "Category", "Categoría"), L(lang, "Contracts", "Contratos"), L(lang, "Value", "Valor")], rows: cats.map((c) => [category(String(c.category), lang), fmtNum(c.contracts), fmtCOP(c.value_cop)]) }}>
+          <HBar data={cats.map((c) => ({ label: category(String(c.category), lang), value: c.value_cop, note: `${fmtNum(c.contracts)} ${L(lang, "contracts", "contratos")}` }))} format={fmtCOP} />
         </ChartCard>
         <ChartCard title={es ? "Dónde se compra (valor, COP)" : "Where it is bought (value, COP)"}
-          table={{ columns: ["Department", "Contracts", "Value"], rows: deps.map((c) => [String(c.department), fmtNum(c.contracts), fmtCOP(c.value_cop)]) }}>
-          <HBar data={deps.map((c) => ({ label: String(c.department), value: c.value_cop, note: `${fmtNum(c.contracts)} contracts` }))} format={fmtCOP} />
+          table={{ columns: [L(lang, "Department", "Departamento"), L(lang, "Contracts", "Contratos"), L(lang, "Value", "Valor")], rows: deps.map((c) => [String(c.department), fmtNum(c.contracts), fmtCOP(c.value_cop)]) }}>
+          <HBar data={deps.map((c) => ({ label: String(c.department), value: c.value_cop, note: `${fmtNum(c.contracts)} ${L(lang, "contracts", "contratos")}` }))} format={fmtCOP} />
         </ChartCard>
       </div>
 
       <div className="grid gap-6 xl:grid-cols-[1fr_1.2fr]">
         <ChartCard title={es ? "Cómo se compra (n.º de contratos)" : "How it is bought (number of contracts)"}
-          table={{ columns: ["Modality", "Contracts", "Value"], rows: mods.map((c) => [String(c.modality), fmtNum(c.contracts), fmtCOP(c.value_cop)]) }}>
-          <HBar labelWidth="13rem" data={mods.slice(0, 8).map((c) => ({ label: String(c.modality), value: c.contracts, note: fmtCOP(c.value_cop) }))} format={(v) => fmtNum(v)} />
+          table={{ columns: [L(lang, "Method", "Modalidad"), L(lang, "Contracts", "Contratos"), L(lang, "Value", "Valor")], rows: mods.map((c) => [modality(String(c.modality), lang), fmtNum(c.contracts), fmtCOP(c.value_cop)]) }}>
+          <HBar labelWidth="13rem" data={mods.slice(0, 8).map((c) => ({ label: modality(String(c.modality), lang), value: c.contracts, note: fmtCOP(c.value_cop) }))} format={(v) => fmtNum(v)} />
         </ChartCard>
         <section className="card rise p-6">
           <h3 className="mb-3 text-[15px] font-semibold tracking-tight">{es ? "Mayores proveedores" : "Largest suppliers"}</h3>
@@ -188,7 +192,7 @@ export default function PublicMarket({ lang }: { lang: Lang }) {
               <tbody>
                 {sups.map((p) => (
                   <tr key={p.supplier_nit + p.supplier}>
-                    <td className="max-w-[16rem] truncate" title={p.supplier}>{titleCase(p.supplier)}{p.is_sme && <span className="badge ml-2">SME</span>}</td>
+                    <td className="max-w-[16rem] truncate" title={p.supplier}>{titleCase(p.supplier)}{p.is_sme && <span className="badge ml-2">{L(lang, "SME", "Pyme")}</span>}</td>
                     <td>{fmtNum(p.contracts)}</td><td>{fmtNum(p.entities)}</td><td className="whitespace-nowrap">{fmtCOP(p.value_cop)}</td>
                   </tr>
                 ))}
@@ -216,13 +220,13 @@ export default function PublicMarket({ lang }: { lang: Lang }) {
             <tbody>
               {rev.map((r) => (
                 <tr key={r.contract_id}>
-                  <td><span className="badge"><span className="dot" style={{ background: REASON_TONE[r.reason] }} />{r.reason}</span></td>
+                  <td><span className="badge"><span className="dot" style={{ background: REASON_TONE[r.reason] }} />{reviewReason(r.reason, lang)}</span></td>
                   <td className="max-w-[14rem] truncate" title={r.entity}>{titleCase(r.entity)}</td>
                   <td className="max-w-[12rem] truncate" title={r.supplier}>{titleCase(r.supplier)}</td>
-                  <td>{r.category}</td>
+                  <td>{category(r.category, lang)}</td>
                   <td className="whitespace-nowrap">{fmtCOP(r.value_cop)}</td>
                   <td className="whitespace-nowrap">{fmtCOP(r.billed_cop)}</td>
-                  <td>{r.robust_z.toFixed(1)}</td>
+                  <td>{fmtNum(r.robust_z, 1)}</td>
                 </tr>
               ))}
             </tbody>
@@ -240,7 +244,7 @@ export default function PublicMarket({ lang }: { lang: Lang }) {
                 <span className="whitespace-nowrap text-[13px] font-semibold tabular-nums">{fmtCOP(l.value_cop)}</span>
               </div>
               <div className="mt-0.5 truncate text-[11px] text-[var(--ink-2)]">
-                {l.signed_at?.slice(0, 10)} · {l.category} · {titleCase(l.supplier)}
+                {l.signed_at?.slice(0, 10)} · {category(l.category, lang)} · {titleCase(l.supplier)}
               </div>
             </div>
           ))}

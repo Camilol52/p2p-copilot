@@ -19,9 +19,10 @@ def required_role(amount_usd: Decimal, site: str) -> str:
 
 
 def draft_purchase_orders(site: str, supplier: str | None = None, created_by: str = "agent") -> list[dict]:
-    """Creates one DRAFT purchase order per supplier from the reorder suggestions. Nothing is sent anywhere."""
+    """Creates one DRAFT purchase order per supplier from the reorder suggestions. Nothing is sent anywhere.
+    Items already waiting in a draft for the site are skipped, so asking twice never orders twice."""
     sug = reorder_suggestions(site)
-    sug = sug[sug.suggested_qty > 0]
+    sug = sug[(sug.suggested_qty > 0) & ~sug.in_draft]
     if supplier:
         sug = sug[sug.supplier == supplier]
     created = []
@@ -29,7 +30,9 @@ def draft_purchase_orders(site: str, supplier: str | None = None, created_by: st
         site_id = c.execute("select site_id from sites where code=%s", (site,)).fetchone()["site_id"]
         for sup_code, g in sug.groupby("supplier"):
             s = c.execute("select supplier_id, currency from suppliers where code=%s", (sup_code,)).fetchone()
-            n = c.execute("select count(*) n from purchase_orders").fetchone()["n"] + 1
+            # highest number + 1 (counting rows repeats a number once any order is deleted); one writer at a time
+            c.execute("select pg_advisory_xact_lock(hashtext('po_number'))")
+            n = c.execute("select coalesce(max(substring(po_number from 'PO-2026-([0-9]+)')::int), 0) + 1 n from purchase_orders").fetchone()["n"]
             po_number = f"PO-2026-{n:05d}"
             po_id = c.execute(
                 """insert into purchase_orders(po_number, supplier_id, site_id, order_date, currency, status, created_by)

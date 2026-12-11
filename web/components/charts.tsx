@@ -4,6 +4,11 @@
 // numbers count to their new value when live data changes). Text is sized in CSS pixels, never scaled with the SVG.
 import { useEffect, useRef, useState } from "react";
 
+import { fmtNum, fmtPct, fmtShort } from "@/lib/api";
+import { t } from "@/lib/i18n";
+import { useSettings } from "@/lib/settings";
+import { L } from "@/lib/translate";
+
 const SERIES = "var(--series-1)";
 
 /** Width of the container in CSS pixels, so SVG units = pixels. */
@@ -12,7 +17,7 @@ function useWidth(initial = 640) {
   const [w, setW] = useState(initial);
   useEffect(() => {
     if (!ref.current) return;
-    const ro = new ResizeObserver(([e]) => setW(Math.max(240, Math.round(e.contentRect.width))));
+    const ro = new ResizeObserver(([e]) => setW(Math.max(60, Math.round(e.contentRect.width))));
     ro.observe(ref.current);
     return () => ro.disconnect();
   }, []);
@@ -55,6 +60,7 @@ export function ChartCard({
   className?: string;
 }) {
   const [showTable, setShowTable] = useState(false);
+  const { lang } = useSettings();
   return (
     <section className={`card rise p-6 ${className}`}>
       <div className="mb-4 flex items-start justify-between gap-3">
@@ -65,7 +71,7 @@ export function ChartCard({
         <div className="flex items-center gap-2">
           {action}
           <button className="chip" onClick={() => setShowTable((v) => !v)} aria-pressed={showTable}>
-            {showTable ? "Chart" : "Table"}
+            {t(showTable ? "chart" : "table", lang)}
           </button>
         </div>
       </div>
@@ -143,7 +149,7 @@ export function Columns({ data, format, height = 200 }: { data: { label: string;
         {[0, nice / 2, nice].map((tk) => (
           <g key={tk}>
             <line x1={pad.l} x2={W - pad.r} y1={y(tk)} y2={y(tk)} stroke="var(--grid)" />
-            <text x={pad.l - 8} y={y(tk) + 3} textAnchor="end" className="fill-[var(--ink-3)] text-[10px] tabular-nums">{compact(tk)}</text>
+            <text x={pad.l - 8} y={y(tk) + 3} textAnchor="end" className="fill-[var(--ink-3)] text-[10px] tabular-nums">{fmtShort(tk)}</text>
           </g>
         ))}
         {data.map((d, i) => {
@@ -172,9 +178,9 @@ export function Columns({ data, format, height = 200 }: { data: { label: string;
 }
 
 /** Smooth area over time with a soft gradient and a crosshair tooltip. Optional highlighted band. */
-export function Area({ data, format, height = 220, band }: {
+export function Area({ data, format, height = 220, band, tick = format }: {
   data: { label: string; value: number; note?: string }[]; format: (v: number) => string; height?: number;
-  band?: { from: string; to: string; label: string };
+  tick?: (v: number) => string; band?: { from: string; to: string; label: string };
 }) {
   const [hover, setHover] = useState<number | null>(null);
   const [ref, W] = useWidth();
@@ -206,7 +212,7 @@ export function Area({ data, format, height = 220, band }: {
         </defs>
         {bi && bi[0] >= 0 && bi[1] >= 0 && (
           <g>
-            <rect x={x(bi[0]) - 6} y={pad.t} width={x(bi[1]) - x(bi[0]) + 12} height={H - pad.t - pad.b}
+            <rect x={x(bi[0]) - 6} y={pad.t} width={Math.max(0, x(bi[1]) - x(bi[0]) + 12)} height={H - pad.t - pad.b}
               fill="var(--grid)" rx={8} />
             <text x={(x(bi[0]) + x(bi[1])) / 2} y={pad.t + 12} textAnchor="middle" className="fill-[var(--ink-2)] text-[10px]">{band!.label}</text>
           </g>
@@ -214,7 +220,7 @@ export function Area({ data, format, height = 220, band }: {
         {[0, nice / 2, nice].map((tk) => (
           <g key={tk}>
             <line x1={pad.l} x2={W - pad.r} y1={y(tk)} y2={y(tk)} stroke="var(--grid)" />
-            <text x={pad.l - 8} y={y(tk) + 3} textAnchor="end" className="fill-[var(--ink-3)] text-[10px] tabular-nums">{format(tk)}</text>
+            <text x={pad.l - 8} y={y(tk) + 3} textAnchor="end" className="fill-[var(--ink-3)] text-[10px] tabular-nums">{tick(tk)}</text>
           </g>
         ))}
         <path d={area} fill={`url(#${gid})`} className="fade-in" />
@@ -244,6 +250,7 @@ export function Area({ data, format, height = 220, band }: {
 export function ForecastLine({ history, forecast }: { history: { week: string; qty: number }[]; forecast: { week: string; qty: number }[] }) {
   const [hover, setHover] = useState<number | null>(null);
   const [ref, W] = useWidth();
+  const { lang } = useSettings();
   const pts = [...history.map((h) => ({ ...h, kind: "actual" })), ...forecast.map((f) => ({ ...f, kind: "forecast" }))];
   if (!pts.length) return <div ref={ref}><p className="text-xs text-[var(--ink-2)]">—</p></div>;
   const H = 220, pad = { l: 44, r: 70, t: 14, b: 22 };
@@ -262,17 +269,17 @@ export function ForecastLine({ history, forecast }: { history: { week: string; q
           setHover(i >= 0 && i < pts.length ? i : null);
         }}
         onMouseLeave={() => setHover(null)}>
-        <rect x={x(nh - 1)} y={pad.t} width={x(pts.length - 1) - x(nh - 1)} height={H - pad.t - pad.b} fill="var(--series-1-soft)" rx={6} />
+        <rect x={x(nh - 1)} y={pad.t} width={Math.max(0, x(pts.length - 1) - x(nh - 1))} height={H - pad.t - pad.b} fill="var(--series-1-soft)" rx={6} />
         {[0, nice / 2, nice].map((tk) => (
           <g key={tk}>
             <line x1={pad.l} x2={W - pad.r} y1={y(tk)} y2={y(tk)} stroke="var(--grid)" />
-            <text x={pad.l - 8} y={y(tk) + 3} textAnchor="end" className="fill-[var(--ink-3)] text-[10px] tabular-nums">{compact(tk)}</text>
+            <text x={pad.l - 8} y={y(tk) + 3} textAnchor="end" className="fill-[var(--ink-3)] text-[10px] tabular-nums">{fmtShort(tk)}</text>
           </g>
         ))}
         <path d={hist} fill="none" stroke={SERIES} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" className="draw" pathLength={1} />
         <path d={fc} fill="none" stroke={SERIES} strokeWidth={2} strokeDasharray="6 4" strokeLinecap="round" />
-        <text x={x(nh - 1) - 6} y={pad.t + 12} textAnchor="end" className="fill-[var(--ink-3)] text-[10px]">actual</text>
-        <text x={x(pts.length - 1) + 8} y={y(pts[pts.length - 1].qty) + 3} className="fill-[var(--ink)] text-[10px] font-medium">forecast</text>
+        <text x={x(nh - 1) - 6} y={pad.t + 12} textAnchor="end" className="fill-[var(--ink-3)] text-[10px]">{L(lang, "actual", "real")}</text>
+        <text x={x(pts.length - 1) + 8} y={y(pts[pts.length - 1].qty) + 3} className="fill-[var(--ink)] text-[10px] font-medium">{L(lang, "forecast", "pronóstico")}</text>
         {hover !== null && (
           <g>
             <line x1={x(hover)} x2={x(hover)} y1={pad.t} y2={H - pad.b} stroke="var(--axis)" />
@@ -283,7 +290,7 @@ export function ForecastLine({ history, forecast }: { history: { week: string; q
       </svg>
       {hover !== null && (
         <div className="glass-strong absolute right-2 top-0 rounded-xl px-3 py-1.5 text-xs">
-          <strong className="tabular-nums">{Math.round(pts[hover].qty).toLocaleString("en-US")} units</strong> · {pts[hover].kind} · week of {pts[hover].week.slice(0, 10)}
+          <strong className="tabular-nums">{fmtNum(Math.round(pts[hover].qty))} {L(lang, "units", "unidades")}</strong> · {pts[hover].kind === "actual" ? L(lang, "actual", "real") : L(lang, "forecast", "pronóstico")} · {L(lang, "week of", "semana del")} {pts[hover].week.slice(0, 10)}
         </div>
       )}
     </div>
@@ -296,14 +303,14 @@ export function Ring({ value, label, sub, size = 96, color = SERIES }: { value: 
   const stroke = 10, r = (size - stroke) / 2, c = 2 * Math.PI * r;
   return (
     <div className="flex items-center gap-4">
-      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} role="img" aria-label={`${label}: ${(value * 100).toFixed(1)}%`}>
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} role="img" aria-label={`${label}: ${fmtPct(value)}`}>
         <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--grid)" strokeWidth={stroke} />
         {v > 0.002 && (
           <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={color} strokeWidth={stroke} strokeLinecap="round"
             strokeDasharray={`${c * v} ${c}`} transform={`rotate(-90 ${size / 2} ${size / 2})`} />
         )}
         <text x="50%" y="50%" dy="0.35em" textAnchor="middle" className="fill-[var(--ink)] text-[17px] font-semibold tabular-nums">
-          {(v * 100).toFixed(v < 0.1 ? 1 : 0)}%
+          {fmtPct(v, v < 0.1 ? 1 : 0)}
         </text>
       </svg>
       <div>
@@ -354,12 +361,4 @@ function niceMax(v: number) {
   const p = Math.pow(10, Math.floor(Math.log10(v)));
   const m = v / p;
   return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * p;
-}
-
-export function compact(v: number) {
-  if (v >= 1e12) return `${+(v / 1e12).toFixed(1)}T`;
-  if (v >= 1e9) return `${+(v / 1e9).toFixed(1)}B`;
-  if (v >= 1e6) return `${+(v / 1e6).toFixed(1)}M`;
-  if (v >= 1e4) return `${+(v / 1e3).toFixed(0)}K`;
-  return v.toLocaleString("en-US", { maximumFractionDigits: 0 });
 }

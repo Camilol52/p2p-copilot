@@ -9,7 +9,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 BASE = "http://localhost:3010"
-TABS = ["overview", "public", "invoices", "planning", "copilot", "approvals", "documents", "audit"]
+TABS = ["overview", "reports", "public", "invoices", "planning", "copilot", "approvals", "documents", "audit"]
 OUT = Path(__file__).resolve().parents[1] / "docs" / "img"
 
 
@@ -20,7 +20,7 @@ def main(tabs: list[str]) -> None:
         browser = p.chromium.launch(channel="msedge", headless=True)
         for mode in ("light", "dark"):
             ctx = browser.new_context(viewport={"width": 1440, "height": 900}, device_scale_factor=1,
-                                      color_scheme=mode, reduced_motion="reduce")
+                                      color_scheme=mode, reduced_motion="reduce", locale="en-US")
             page = ctx.new_page()
             page.on("console", lambda m: m.type == "error" and errors.append(f"{mode}: {m.text[:200]}"))
             for tab in tabs:
