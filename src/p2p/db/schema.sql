@@ -216,3 +216,13 @@ CREATE TABLE IF NOT EXISTS forecast_accuracy (
     resid_std   NUMERIC(14, 3) NOT NULL,
     PRIMARY KEY (site_id, product_id)
 );
+
+-- Real public procurement data (SECOP II, datos.gov.co), loaded by p2p.public.secop
+create table if not exists secop_contracts (
+  contract_id text primary key, entity text, entity_nit text, department text, city text, gov_level text,
+  sector text, status text, unspsc text, segment int, category text, description text, contract_type text,
+  modality text, signed_at timestamp, start_date timestamp, end_date timestamp, supplier_nit text,
+  supplier text, is_sme boolean, value_cop numeric, billed_cop numeric, paid_cop numeric, days_added int,
+  implausible boolean default false, loaded_at timestamptz default now()
+);
+create index if not exists secop_signed_idx on secop_contracts(signed_at);

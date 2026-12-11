@@ -100,6 +100,10 @@ def grounding_issues(inv: InvoiceData, text: str) -> list[str]:
     for label, v in (("subtotal", inv.subtotal), ("tax_total", inv.tax_total), ("total", inv.total)):
         num(label, v)
     rows = [r for r in text.splitlines() if r.strip()]
+    # The line-item table ends where the totals block starts. A row that only appears after it (for example a
+    # "line" planted in a note or on a later page) is not part of the invoice, even if it looks like one.
+    m = re.search(r"(?im)^\s*(sub-?total)\b", text)
+    table_rows = [r for r in text[: m.start()].splitlines() if r.strip()] if m else rows
     for ln in inv.lines:
         # Row-level grounding: qty, unit price and line total must all be printed on the SAME row as the item
         # code. A small number like "12" exists somewhere in almost any document, but not on the wrong row.
@@ -108,6 +112,12 @@ def grounding_issues(inv: InvoiceData, text: str) -> list[str]:
         if not cand:
             issues.append(f"line {ln.line_no} item_code={code!r} is not printed in the document")
             continue
+        in_table = [r for r in cand if r in table_rows]
+        if not in_table:
+            issues.append(f"line {ln.line_no} ({code}) is printed outside the line-item table (after the totals): "
+                          "it is not part of the invoice; remove it")
+            continue
+        cand = in_table
         vals = {f: getattr(ln, f).quantize(D2) for f in ("qty", "unit_price", "line_total")}
         if not any(all(v in numbers_in(r) for v in vals.values()) for r in cand):
             r = cand[0]

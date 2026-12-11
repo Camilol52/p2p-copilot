@@ -3,7 +3,7 @@
 {"question": "¿Con cuántos días de aviso se puede terminar el contrato con Empaques del Valle S.A.S.?", "lang": "es", "supplier_code": "SUP-CO-01", "section": "Cláusula 14", "expect_any": [], "expect_number": 60, "abstain": false}
 {"question": "How many days do we have to claim defects or shortages to Empaques del Valle S.A.S.?", "lang": "en", "supplier_code": "SUP-CO-01", "section": "Cláusula 10", "expect_any": [], "expect_number": 15, "abstain": false}
 {"question": "¿Empaques del Valle S.A.S. ofrece descuento por pronto pago? ¿De cuánto?", "lang": "es", "supplier_code": "SUP-CO-01", "section": "Cláusula 6", "expect_any": [], "expect_number": 2.0, "abstain": false}
-{"question": "¿Cuál es el precio pactado del SKU 20712 con Empaques del Valle S.A.S.?", "lang": "es", "supplier_code": "SUP-CO-01", "section": "Anexo 1", "expect_any": [], "expect_number": 4794.0, "abstain": false}
+{"question": "¿Cuál es el precio pactado del SKU 20728 con Empaques del Valle S.A.S.?", "lang": "es", "supplier_code": "SUP-CO-01", "section": "Anexo 1", "expect_any": [], "expect_number": 3570.0, "abstain": false}
 {"question": "¿Cuál es el plazo máximo de entrega de Empaques del Valle S.A.S.?", "lang": "es", "supplier_code": "SUP-CO-01", "section": "Cláusula 7", "expect_any": [], "expect_number": 5, "abstain": false}
 {"question": "Does the contract with Empaques del Valle S.A.S. include a volume rebate?", "lang": "en", "supplier_code": "SUP-CO-01", "section": "", "expect_any": [], "expect_number": null, "abstain": true}
 {"question": "¿Cuál es el plazo de pago acordado con Cerámicas La Sabana S.A.S.?", "lang": "es", "supplier_code": "SUP-CO-02", "section": "Cláusula 6", "expect_any": [], "expect_number": 45, "abstain": false}
@@ -11,7 +11,7 @@
 {"question": "¿Con cuántos días de aviso se puede terminar el contrato con Cerámicas La Sabana S.A.S.?", "lang": "es", "supplier_code": "SUP-CO-02", "section": "Cláusula 14", "expect_any": [], "expect_number": 90, "abstain": false}
 {"question": "How many days do we have to claim defects or shortages to Cerámicas La Sabana S.A.S.?", "lang": "en", "supplier_code": "SUP-CO-02", "section": "Cláusula 10", "expect_any": [], "expect_number": 10, "abstain": false}
 {"question": "Does Cerámicas La Sabana S.A.S. give an early payment discount?", "lang": "en", "supplier_code": "SUP-CO-02", "section": "Cláusula 6", "expect_any": ["no", "not"], "expect_number": null, "abstain": false}
-{"question": "¿Cuál es el precio pactado del SKU 20972 con Cerámicas La Sabana S.A.S.?", "lang": "es", "supplier_code": "SUP-CO-02", "section": "Anexo 1", "expect_any": [], "expect_number": 3237.0, "abstain": false}
+{"question": "¿Cuál es el precio pactado del SKU 21094 con Cerámicas La Sabana S.A.S.?", "lang": "es", "supplier_code": "SUP-CO-02", "section": "Anexo 1", "expect_any": [], "expect_number": 2117.0, "abstain": false}
 {"question": "¿Cuál es el plazo máximo de entrega de Cerámicas La Sabana S.A.S.?", "lang": "es", "supplier_code": "SUP-CO-02", "section": "Cláusula 7", "expect_any": [], "expect_number": 7, "abstain": false}
 {"question": "Does the contract with Cerámicas La Sabana S.A.S. include a volume rebate?", "lang": "en", "supplier_code": "SUP-CO-02", "section": "", "expect_any": [], "expect_number": null, "abstain": true}
 {"question": "¿Cuál es el plazo de pago acordado con Papelería Andina Ltda.?", "lang": "es", "supplier_code": "SUP-CO-03", "section": "Cláusula 6", "expect_any": [], "expect_number": 30, "abstain": false}
@@ -19,7 +19,7 @@
 {"question": "¿Con cuántos días de aviso se puede terminar el contrato con Papelería Andina Ltda.?", "lang": "es", "supplier_code": "SUP-CO-03", "section": "Cláusula 14", "expect_any": [], "expect_number": 30, "abstain": false}
 {"question": "How many days do we have to claim defects or shortages to Papelería Andina Ltda.?", "lang": "en", "supplier_code": "SUP-CO-03", "section": "Cláusula 10", "expect_any": [], "expect_number": 20, "abstain": false}
 {"question": "¿Papelería Andina Ltda. ofrece descuento por pronto pago? ¿De cuánto?", "lang": "es", "supplier_code": "SUP-CO-03", "section": "Cláusula 6", "expect_any": [], "expect_number": 1.5, "abstain": false}
-{"question": "¿Cuál es el precio pactado del SKU 22083 con Papelería Andina Ltda.?", "lang": "es", "supplier_code": "SUP-CO-03", "section": "Anexo 1", "expect_any": [], "expect_number": 6840.0, "abstain": false}
+{"question": "¿Cuál es el precio pactado del SKU 21790 con Papelería Andina Ltda.?", "lang": "es", "supplier_code": "SUP-CO-03", "section": "Anexo 1", "expect_any": [], "expect_number": 2376.0, "abstain": false}
 {"question": "¿Cuál es el plazo máximo de entrega de Papelería Andina Ltda.?", "lang": "es", "supplier_code": "SUP-CO-03", "section": "Cláusula 7", "expect_any": [], "expect_number": 4, "abstain": false}
 {"question": "Does the contract with Papelería Andina Ltda. include a volume rebate?", "lang": "en", "supplier_code": "SUP-CO-03", "section": "", "expect_any": [], "expect_number": null, "abstain": true}
 {"question": "¿Cuál es el plazo de pago acordado con Velas y Luz de Jalisco S.A. de C.V.?", "lang": "es", "supplier_code": "SUP-MX-01", "section": "Cláusula 6", "expect_any": [], "expect_number": 60, "abstain": false}
@@ -27,7 +27,7 @@
 {"question": "¿Con cuántos días de aviso se puede terminar el contrato con Velas y Luz de Jalisco S.A. de C.V.?", "lang": "es", "supplier_code": "SUP-MX-01", "section": "Cláusula 14", "expect_any": [], "expect_number": 60, "abstain": false}
 {"question": "How many days do we have to claim defects or shortages to Velas y Luz de Jalisco S.A. de C.V.?", "lang": "en", "supplier_code": "SUP-MX-01", "section": "Cláusula 10", "expect_any": [], "expect_number": 30, "abstain": false}
 {"question": "Does Velas y Luz de Jalisco S.A. de C.V. give an early payment discount?", "lang": "en", "supplier_code": "SUP-MX-01", "section": "Cláusula 6", "expect_any": ["no", "not"], "expect_number": null, "abstain": false}
-{"question": "¿Cuál es el precio pactado del SKU 84755 con Velas y Luz de Jalisco S.A. de C.V.?", "lang": "es", "supplier_code": "SUP-MX-01", "section": "Anexo 1", "expect_any": [], "expect_number": 7.02, "abstain": false}
+{"question": "¿Cuál es el precio pactado del SKU 85123A con Velas y Luz de Jalisco S.A. de C.V.?", "lang": "es", "supplier_code": "SUP-MX-01", "section": "Anexo 1", "expect_any": [], "expect_number": 35.21, "abstain": false}
 {"question": "¿Cuál es el plazo máximo de entrega de Velas y Luz de Jalisco S.A. de C.V.?", "lang": "es", "supplier_code": "SUP-MX-01", "section": "Cláusula 7", "expect_any": [], "expect_number": 10, "abstain": false}
 {"question": "Does the contract with Velas y Luz de Jalisco S.A. de C.V. include a volume rebate?", "lang": "en", "supplier_code": "SUP-MX-01", "section": "", "expect_any": [], "expect_number": null, "abstain": true}
 {"question": "¿Cuál es el plazo de pago acordado con Brightway Home Goods Inc.?", "lang": "es", "supplier_code": "SUP-US-01", "section": "Section 6", "expect_any": [], "expect_number": 60, "abstain": false}
@@ -35,7 +35,7 @@
 {"question": "¿Con cuántos días de aviso se puede terminar el contrato con Brightway Home Goods Inc.?", "lang": "es", "supplier_code": "SUP-US-01", "section": "Section 14", "expect_any": [], "expect_number": 90, "abstain": false}
 {"question": "How many days do we have to claim defects or shortages to Brightway Home Goods Inc.?", "lang": "en", "supplier_code": "SUP-US-01", "section": "Section 10", "expect_any": [], "expect_number": 30, "abstain": false}
 {"question": "¿Brightway Home Goods Inc. ofrece descuento por pronto pago? ¿De cuánto?", "lang": "es", "supplier_code": "SUP-US-01", "section": "Section 6", "expect_any": [], "expect_number": 1.0, "abstain": false}
-{"question": "¿Cuál es el precio pactado del SKU 21908 con Brightway Home Goods Inc.?", "lang": "es", "supplier_code": "SUP-US-01", "section": "Annex 1", "expect_any": [], "expect_number": 1.51, "abstain": false}
+{"question": "¿Cuál es el precio pactado del SKU 82600 con Brightway Home Goods Inc.?", "lang": "es", "supplier_code": "SUP-US-01", "section": "Annex 1", "expect_any": [], "expect_number": 1.23, "abstain": false}
 {"question": "¿Cuál es el plazo máximo de entrega de Brightway Home Goods Inc.?", "lang": "es", "supplier_code": "SUP-US-01", "section": "Section 7", "expect_any": [], "expect_number": 21, "abstain": false}
 {"question": "Does the contract with Brightway Home Goods Inc. include a volume rebate?", "lang": "en", "supplier_code": "SUP-US-01", "section": "", "expect_any": [], "expect_number": null, "abstain": true}
 {"question": "¿Cuál es el plazo de pago acordado con Little Makers Toys LLC?", "lang": "es", "supplier_code": "SUP-US-02", "section": "Section 6", "expect_any": [], "expect_number": 45, "abstain": false}
@@ -51,7 +51,7 @@
 {"question": "¿Con cuántos días de aviso se puede terminar el contrato con Hogar Mediterráneo S.L.?", "lang": "es", "supplier_code": "SUP-ES-01", "section": "Cláusula 14", "expect_any": [], "expect_number": 120, "abstain": false}
 {"question": "How many days do we have to claim defects or shortages to Hogar Mediterráneo S.L.?", "lang": "en", "supplier_code": "SUP-ES-01", "section": "Cláusula 10", "expect_any": [], "expect_number": 30, "abstain": false}
 {"question": "Does Hogar Mediterráneo S.L. give an early payment discount?", "lang": "en", "supplier_code": "SUP-ES-01", "section": "Cláusula 6", "expect_any": ["no", "not"], "expect_number": null, "abstain": false}
-{"question": "¿Cuál es el precio pactado del SKU 84378 con Hogar Mediterráneo S.L.?", "lang": "es", "supplier_code": "SUP-ES-01", "section": "Anexo 1", "expect_any": [], "expect_number": 0.68, "abstain": false}
+{"question": "¿Cuál es el precio pactado del SKU 22196 con Hogar Mediterráneo S.L.?", "lang": "es", "supplier_code": "SUP-ES-01", "section": "Anexo 1", "expect_any": [], "expect_number": 0.47, "abstain": false}
 {"question": "¿Cuál es el plazo máximo de entrega de Hogar Mediterráneo S.L.?", "lang": "es", "supplier_code": "SUP-ES-01", "section": "Cláusula 7", "expect_any": [], "expect_number": 30, "abstain": false}
 {"question": "Does the contract with Hogar Mediterráneo S.L. include a volume rebate?", "lang": "en", "supplier_code": "SUP-ES-01", "section": "", "expect_any": [], "expect_number": null, "abstain": true}
 {"question": "¿Cuál es el plazo de pago acordado con Textil Barcelona S.L.?", "lang": "es", "supplier_code": "SUP-ES-02", "section": "Cláusula 6", "expect_any": [], "expect_number": 45, "abstain": false}
@@ -59,7 +59,7 @@
 {"question": "¿Con cuántos días de aviso se puede terminar el contrato con Textil Barcelona S.L.?", "lang": "es", "supplier_code": "SUP-ES-02", "section": "Cláusula 14", "expect_any": [], "expect_number": 90, "abstain": false}
 {"question": "How many days do we have to claim defects or shortages to Textil Barcelona S.L.?", "lang": "en", "supplier_code": "SUP-ES-02", "section": "Cláusula 10", "expect_any": [], "expect_number": 20, "abstain": false}
 {"question": "¿Textil Barcelona S.L. ofrece descuento por pronto pago? ¿De cuánto?", "lang": "es", "supplier_code": "SUP-ES-02", "section": "Cláusula 6", "expect_any": [], "expect_number": 2.0, "abstain": false}
-{"question": "¿Cuál es el precio pactado del SKU 48185 con Textil Barcelona S.L.?", "lang": "es", "supplier_code": "SUP-ES-02", "section": "Anexo 1", "expect_any": [], "expect_number": 5.36, "abstain": false}
+{"question": "¿Cuál es el precio pactado del SKU 48194 con Textil Barcelona S.L.?", "lang": "es", "supplier_code": "SUP-ES-02", "section": "Anexo 1", "expect_any": [], "expect_number": 3.99, "abstain": false}
 {"question": "¿Cuál es el plazo máximo de entrega de Textil Barcelona S.L.?", "lang": "es", "supplier_code": "SUP-ES-02", "section": "Cláusula 7", "expect_any": [], "expect_number": 28, "abstain": false}
 {"question": "Does the contract with Textil Barcelona S.L. include a volume rebate?", "lang": "en", "supplier_code": "SUP-ES-02", "section": "", "expect_any": [], "expect_number": null, "abstain": true}
 {"question": "Who must approve a purchase order of USD 8,000?", "lang": "en", "supplier_code": null, "section": "2. Purchase order approval thresholds", "expect_any": ["Head of Procurement"], "expect_number": null, "abstain": false}

@@ -40,7 +40,7 @@ export default function Documents({ lang }: { lang: Lang }) {
         </p>
         <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); ask(q); }}>
           <input value={q} onChange={(e) => setQ(e.target.value)} maxLength={1000}
-            className="flex-1 rounded-xl border border-[var(--hairline)] bg-[var(--plane)] px-4 py-2.5 text-sm outline-none focus:border-[var(--axis)]" />
+            className="field flex-1" />
           <button className="btn btn-primary" disabled={busy}>{busy ? "…" : t("send", lang)}</button>
         </form>
         <div className="mt-3 flex flex-wrap gap-2">

@@ -51,7 +51,7 @@ export default function Copilot({ lang }: { lang: Lang }) {
   const [elapsed, setElapsed] = useState(0);
   const end = useRef<HTMLDivElement>(null);
 
-  useEffect(() => end.current?.scrollIntoView({ behavior: "smooth" }), [msgs, busy]);
+  useEffect(() => { end.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }); }, [msgs, busy]);
   useEffect(() => {
     if (!busy) return;
     const start = Date.now();
@@ -91,9 +91,9 @@ export default function Copilot({ lang }: { lang: Lang }) {
           )}
           {msgs.map((m, i) =>
             m.role === "user" ? (
-              <div key={i} className="ml-auto max-w-[80%] rounded-2xl bg-[var(--ink)] px-4 py-2.5 text-sm text-[var(--surface)]">{m.content}</div>
+              <div key={i} className="ml-auto max-w-[80%] rounded-[20px] rounded-br-md bg-[var(--accent)] px-4 py-2.5 text-sm text-white shadow-sm">{m.content}</div>
             ) : (
-              <div key={i} className="max-w-[92%]">
+              <div key={i} className="glass-strong max-w-[92%] rounded-[20px] rounded-bl-md px-4 py-3">
                 <Markdownish text={m.content} />
                 {m.reply && !m.reply.error && (
                   <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-[var(--ink-2)]">
@@ -126,14 +126,14 @@ export default function Copilot({ lang }: { lang: Lang }) {
         </div>
         <form className="mt-4 flex gap-2" onSubmit={(e) => { e.preventDefault(); send(input); }}>
           <input value={input} onChange={(e) => setInput(e.target.value)} placeholder={t("ask", lang)} maxLength={2000}
-            className="flex-1 rounded-xl border border-[var(--hairline)] bg-[var(--plane)] px-4 py-2.5 text-sm outline-none focus:border-[var(--axis)]" />
+            className="field flex-1" />
           <button className="btn btn-primary" disabled={busy || !input.trim()}>{t("send", lang)}</button>
         </form>
       </section>
       <aside className="space-y-2">
         <p className="px-1 text-xs font-medium text-[var(--ink-2)]">Try</p>
         {SUGGESTIONS[lang].map((s) => (
-          <button key={s} className="card w-full p-3 text-left text-xs hover:border-[var(--axis)]" disabled={busy} onClick={() => send(s)}>{s}</button>
+          <button key={s} className="card w-full p-3.5 text-left text-xs transition-transform hover:-translate-y-0.5" disabled={busy} onClick={() => send(s)}>{s}</button>
         ))}
       </aside>
     </div>

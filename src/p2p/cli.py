@@ -17,17 +17,23 @@ def setup(regenerate: bool = False) -> None:
     t0 = time.time()
     if regenerate or not (settings.generated_dir / "master.json").exists():
         from p2p.synth.generate import main as generate
-        print("1/4 generating dataset ...")
+        print("1/5 generating dataset ...")
         generate()
     from p2p.db.seed import seed
-    print("2/4 loading database ...")
+    print("2/5 loading database ...")
     seed()
     from p2p.analytics.forecast import run as forecast
-    print("3/4 demand forecast (backtest + model selection) ...")
+    print("3/5 demand forecast (backtest + model selection) ...")
     forecast()
     from p2p.rag.index import index_all
-    print("4/4 indexing contracts and policies ...")
+    print("4/5 indexing contracts and policies ...")
     index_all()
+    print("5/5 real public procurement data (SECOP II, datos.gov.co) ...")
+    try:
+        from p2p.public.secop import download
+        print(download())
+    except Exception as e:  # offline is fine: the rest of the demo does not depend on it
+        print(f"  skipped ({type(e).__name__}: {e}); run `python -m p2p.public.secop download` later")
     print(f"ready in {time.time() - t0:.0f}s")
 
 

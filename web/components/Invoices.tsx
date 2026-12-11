@@ -36,7 +36,7 @@ export default function Invoices({ lang }: { lang: Lang }) {
     get<Exc[]>("/api/exceptions").then(setExc);
     get<Inv[]>("/api/invoices?limit=40").then(setInvs);
   }, []);
-  useEffect(load, [load]);
+  useEffect(() => { load(); }, [load]);
 
   const ingest = async (item: InboxItem) => {
     setBusy(item.file);

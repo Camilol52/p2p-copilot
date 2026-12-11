@@ -1,3 +1,5 @@
+import { useEffect, useState } from "react";
+
 // Calls the local FastAPI backend directly (it only listens on 127.0.0.1).
 export const API = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000";
 
@@ -52,3 +54,25 @@ export const fmtNum = (v: number | null | undefined, digits = 0) =>
 
 export const fmtMoney = (v: number | null | undefined, cur: string) =>
   v == null ? "—" : `${cur} ${v.toLocaleString("en-US", { maximumFractionDigits: 2, minimumFractionDigits: 2 })}`;
+
+export const fmtCOP = (v: number | null | undefined) => {
+  if (v == null) return "—";
+  if (v >= 1e12) return `COP ${(v / 1e12).toLocaleString("en-US", { maximumFractionDigits: 2 })} T`;
+  if (v >= 1e9) return `COP ${(v / 1e9).toLocaleString("en-US", { maximumFractionDigits: 1 })} B`;
+  if (v >= 1e6) return `COP ${(v / 1e6).toLocaleString("en-US", { maximumFractionDigits: 1 })} M`;
+  return `COP ${v.toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
+};
+
+/** Subscribes to the API's Server-Sent Events stream; returns the latest snapshot and connection state. */
+export function useLive<T>(path = "/api/live") {
+  const [data, setData] = useState<T | null>(null);
+  const [connected, setConnected] = useState(false);
+  useEffect(() => {
+    const es = new EventSource(`${API}${path}`);
+    es.onopen = () => setConnected(true);
+    es.onerror = () => setConnected(false);
+    es.onmessage = (e) => { setData(JSON.parse(e.data)); setConnected(true); };
+    return () => es.close();
+  }, [path]);
+  return { data, connected };
+}

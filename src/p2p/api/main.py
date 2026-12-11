@@ -323,3 +323,90 @@ def audit_log(limit: int = 100):
 def approval_rule(amount_usd: float, site: str = "BOG"):
     from decimal import Decimal
     return {"required_role": required_role(Decimal(str(amount_usd)), site)}
+
+
+# ---------------------------------------------------------------- real public procurement data (SECOP II)
+from p2p.public import secop  # noqa: E402
+
+
+@app.get("/api/public/summary")
+def public_summary():
+    s = secop.summary()
+    return json.loads(json.dumps(s, default=str))
+
+
+@app.get("/api/public/monthly")
+def public_monthly():
+    return records(secop.monthly())
+
+
+@app.get("/api/public/categories")
+def public_categories(n: int = 10):
+    return records(secop.by_category(min(n, 30)))
+
+
+@app.get("/api/public/modalities")
+def public_modalities():
+    return records(secop.by_modality())
+
+
+@app.get("/api/public/departments")
+def public_departments(n: int = 12):
+    return records(secop.by_department(min(n, 40)))
+
+
+@app.get("/api/public/suppliers")
+def public_suppliers(n: int = 10):
+    return records(secop.top_suppliers(min(n, 50)))
+
+
+@app.get("/api/public/review")
+def public_review(n: int = 25):
+    return records(secop.review_queue(min(n, 100)))
+
+
+@app.get("/api/public/latest")
+def public_latest(n: int = 12):
+    return records(secop.latest(min(n, 50)))
+
+
+@app.post("/api/public/sync")
+def public_sync(user: str = Depends(current_user)):
+    try:
+        return secop.sync()
+    except Exception as e:  # network errors are reported, never crash the app
+        raise HTTPException(502, f"could not reach datos.gov.co: {type(e).__name__}")
+
+
+# ---------------------------------------------------------------- live stream (Server-Sent Events)
+import asyncio  # noqa: E402
+
+from fastapi.responses import StreamingResponse  # noqa: E402
+from starlette.concurrency import run_in_threadpool  # noqa: E402
+
+
+def _live_snapshot() -> dict:
+    o = kpis.overview()
+    status = read_df("select status, count(*) n from invoices group by 1")
+    events = read_df("select audit_id, ts, actor, action, entity, entity_id from audit_log "
+                     "order by audit_id desc limit 8")
+    return json.loads(json.dumps({"overview": o, "invoice_status": records(status), "events": records(events)},
+                                 default=str))
+
+
+@app.get("/api/live")
+async def live():
+    """Pushes a snapshot every 2 s while something changed (and a heartbeat otherwise)."""
+    async def stream():
+        last = None
+        for _ in range(1800):  # one hour per connection; the browser reconnects by itself
+            snap = await run_in_threadpool(_live_snapshot)
+            body = json.dumps(snap)
+            if body != last:
+                yield f"data: {body}\n\n"
+                last = body
+            else:
+                yield ": heartbeat\n\n"
+            await asyncio.sleep(2)
+    return StreamingResponse(stream(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})

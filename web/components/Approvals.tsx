@@ -44,9 +44,11 @@ export default function Approvals({ lang, user }: { lang: Lang; user: string }) 
         The person (or AI agent) who created a draft can never approve it. AI agents cannot approve at all. Every decision is written to the audit log.
       </div>
       <div className="flex items-center gap-2">
-        {["draft", "approved", "rejected", "received"].map((s) => (
-          <button key={s} className={`btn ${status === s ? "btn-primary" : ""}`} onClick={() => setStatus(s)}>{s}</button>
-        ))}
+        <div className="seg">
+          {["draft", "approved", "rejected", "received"].map((s) => (
+            <button key={s} aria-pressed={status === s} onClick={() => setStatus(s)} className="capitalize">{s}</button>
+          ))}
+        </div>
         <span className="ml-auto text-xs text-[var(--ink-2)]">acting as <b>{user}</b></span>
       </div>
       {msg && (

@@ -221,6 +221,8 @@ def make_invoices(rng, s, po, idate: date, seq: int, prod: dict, site_country: s
     anomalies: list[dict] = []
     kind = None
     r = rng.random()
+    if idate >= INBOX_FROM:  # the demo inbox gets ~4x the anomaly rate so a live run always shows exceptions
+        r /= 4
     acc = 0.0
     for name, p in ANOMALY_RATES:
         acc += p

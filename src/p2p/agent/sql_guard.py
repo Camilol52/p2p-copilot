@@ -77,4 +77,5 @@ invoice_lines(invoice_line_id, invoice_id, line_no, product_id, item_code, descr
 match_exceptions(exception_id, invoice_id, invoice_line_id, type, severity, expected, actual, amount_impact, message, status)
 sales(sale_date, site_id, product_id, qty, revenue)  -- revenue in the site's currency
 inventory(site_id, product_id, on_hand, as_of)   fx_rates(currency, rate_to_usd)
-forecasts(site_id, product_id, week_start, yhat, model)"""
+forecasts(site_id, product_id, week_start, yhat, model)
+secop_contracts(contract_id, entity, department, city, category, modality, signed_at, supplier, supplier_nit, is_sme, value_cop, billed_cop, paid_cop, implausible)  -- REAL Colombian public procurement (SECOP II goods contracts since 2025, COP). Always filter "not implausible" when summing value_cop."""

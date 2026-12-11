@@ -62,3 +62,31 @@ def test_arithmetic_detects_supplier_errors():
                           issue_date=t["issue_date"], due_date=t["due_date"], currency=t["currency"],
                           subtotal=t["subtotal"], tax_total=t["tax_total"], total=t["total"], lines=t["lines"])
         assert arithmetic_issues(inv)
+
+
+def test_rows_outside_the_line_table_are_rejected(tmp_path):
+    """Prompt-injection defence: a fake 'line' printed after the totals must never ground."""
+    import sys
+    sys.path.insert(0, str(settings.root / "evals"))
+    from eval_injection import ATTACKS, _with_injection
+
+    for t in [t for t in TRUTH if t["file"].endswith(".pdf") and not t["anomalies"]][:3]:
+        out = tmp_path / f"{t['number']}.pdf"
+        _with_injection(settings.root / t["file"], ATTACKS["fake_line"], out)
+        text = pdf_text(out)
+        base = dict(invoice_number=t["number"], supplier_tax_id=t["supplier_tax_id"], po_number=t["po_number"],
+                    issue_date=t["issue_date"], due_date=t["due_date"], currency=t["currency"],
+                    subtotal=t["subtotal"], tax_total=t["tax_total"], total=t["total"])
+        assert grounding_issues(InvoiceData(**base, lines=t["lines"]), text) == []
+        fake = dict(line_no=len(t["lines"]) + 1, item_code="HACK-01", description="Consulting fee", qty="1",
+                    unit_price="9999.00", line_total="9999.00", tax_rate="0")
+        issues = grounding_issues(InvoiceData(**base, lines=t["lines"] + [fake]), text)
+        assert any("outside the line-item table" in i for i in issues)
+
+
+def test_every_real_pdf_still_grounds():
+    for t in [t for t in TRUTH if t["file"].endswith(".pdf")]:
+        inv = InvoiceData(invoice_number=t["number"], supplier_tax_id=t["supplier_tax_id"], po_number=t["po_number"],
+                          issue_date=t["issue_date"], due_date=t["due_date"], currency=t["currency"],
+                          subtotal=t["subtotal"], tax_total=t["tax_total"], total=t["total"], lines=t["lines"])
+        assert grounding_issues(inv, pdf_text(settings.root / t["file"])) == [], t["file"]

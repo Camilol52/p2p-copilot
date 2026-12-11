@@ -50,9 +50,11 @@ export default function Planning({ lang }: { lang: Lang }) {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-xs text-[var(--ink-2)]">{t("site", lang)}</span>
-        {["BOG", "MDE", "MEX"].map((s) => (
-          <button key={s} className={`btn ${site === s ? "btn-primary" : ""}`} onClick={() => { setSite(s); setDrafts(null); }}>{s}</button>
-        ))}
+        <div className="seg">
+          {["BOG", "MDE", "MEX"].map((s) => (
+            <button key={s} aria-pressed={site === s} onClick={() => { setSite(s); setDrafts(null); }}>{s}</button>
+          ))}
+        </div>
         <label className="ml-4 flex items-center gap-1.5 text-xs text-[var(--ink-2)]">
           <input type="checkbox" checked={onlyBuy} onChange={(e) => setOnlyBuy(e.target.checked)} /> only items to buy or at risk
         </label>
