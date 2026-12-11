@@ -1,7 +1,20 @@
 "use client";
 // Small dependency-free SVG charts following the data-viz method: thin marks, 4px rounded data ends, hairline
 // grid, one series per chart (no legend needed), hover tooltip on every mark, and a table view for each chart.
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+
+/** Width of the container in CSS pixels, so SVG units = pixels and text never scales with the card. */
+function useWidth(initial = 640) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [w, setW] = useState(initial);
+  useEffect(() => {
+    if (!ref.current) return;
+    const ro = new ResizeObserver(([e]) => setW(Math.max(240, Math.round(e.contentRect.width))));
+    ro.observe(ref.current);
+    return () => ro.disconnect();
+  }, []);
+  return [ref, w] as const;
+}
 
 const SERIES = "var(--series-1)";
 
@@ -77,8 +90,8 @@ export function HBar({ data, format }: { data: { label: string; value: number; n
           >
             <span className="truncate text-xs text-[var(--ink-2)]" title={d.label}>{d.label}</span>
             <div className="flex items-center gap-2">
-              <div className="h-4 rounded-r-[4px]" style={{ width: `${(d.value / max) * 82}%`, minWidth: 2, background: SERIES, opacity: hover && hover.i !== i ? 0.55 : 1 }} />
-              <span className="text-xs tabular-nums">{format(d.value)}</span>
+              <div className="h-4 rounded-r-[4px]" style={{ width: `${(d.value / max) * 72}%`, minWidth: 2, background: SERIES, opacity: hover && hover.i !== i ? 0.55 : 1 }} />
+              <span className="whitespace-nowrap text-xs tabular-nums">{format(d.value)}</span>
             </div>
           </div>
         ))}
@@ -96,16 +109,17 @@ export function HBar({ data, format }: { data: { label: string; value: number; n
 /** Vertical columns over time. */
 export function Columns({ data, format, height = 180 }: { data: { label: string; value: number }[]; format: (v: number) => string; height?: number }) {
   const [hover, setHover] = useState<number | null>(null);
-  const W = 640, H = height, pad = { l: 44, r: 8, t: 10, b: 22 };
+  const [ref, W] = useWidth();
+  const H = height, pad = { l: 44, r: 8, t: 10, b: 22 };
   const max = Math.max(...data.map((d) => d.value), 1);
   const nice = niceMax(max);
   const bw = (W - pad.l - pad.r) / data.length;
-  const barW = Math.min(24, bw * 0.6);
+  const barW = Math.min(28, bw * 0.5);
   const y = (v: number) => pad.t + (H - pad.t - pad.b) * (1 - v / nice);
   const ticks = [0, nice / 2, nice];
   return (
-    <div className="relative">
-      <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" onMouseLeave={() => setHover(null)}>
+    <div className="relative" ref={ref}>
+      <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} className="block" role="img" onMouseLeave={() => setHover(null)}>
         {ticks.map((tk) => (
           <g key={tk}>
             <line x1={pad.l} x2={W - pad.r} y1={y(tk)} y2={y(tk)} stroke="var(--grid)" strokeWidth={1} />
@@ -139,17 +153,18 @@ export function Columns({ data, format, height = 180 }: { data: { label: string;
 /** Weekly actuals (solid) + forecast (dashed, same hue) with a crosshair tooltip. */
 export function ForecastLine({ history, forecast }: { history: { week: string; qty: number }[]; forecast: { week: string; qty: number }[] }) {
   const [hover, setHover] = useState<number | null>(null);
+  const [ref, width] = useWidth();
   const pts = [...history.map((h) => ({ ...h, kind: "actual" })), ...forecast.map((f) => ({ ...f, kind: "forecast" }))];
-  if (!pts.length) return <p className="text-xs text-[var(--ink-2)]">—</p>;
-  const W = 640, H = 200, pad = { l: 44, r: 70, t: 12, b: 22 };
+  if (!pts.length) return <div ref={ref}><p className="text-xs text-[var(--ink-2)]">—</p></div>;
+  const W = width, H = 200, pad = { l: 44, r: 70, t: 12, b: 22 };
   const nice = niceMax(Math.max(...pts.map((p) => p.qty), 1));
   const x = (i: number) => pad.l + ((W - pad.l - pad.r) * i) / Math.max(1, pts.length - 1);
   const y = (v: number) => pad.t + (H - pad.t - pad.b) * (1 - v / nice);
   const path = (from: number, to: number) => pts.slice(from, to).map((p, k) => `${k ? "L" : "M"}${x(from + k)},${y(p.qty)}`).join(" ");
   const nh = history.length;
   return (
-    <div className="relative">
-      <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img"
+    <div className="relative" ref={ref}>
+      <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} className="block" role="img"
         onMouseMove={(e) => {
           const r = (e.currentTarget as SVGSVGElement).getBoundingClientRect();
           const px = ((e.clientX - r.left) / r.width) * W;

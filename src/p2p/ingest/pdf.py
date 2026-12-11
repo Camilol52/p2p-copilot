@@ -10,6 +10,7 @@ Why it is safe to trust the result:
 """
 from __future__ import annotations
 
+import json
 import re
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -144,6 +145,7 @@ def extract_pdf(path: Path, model: str | None = None, max_attempts: int = 2) -> 
     seconds = 0.0
     inv = None
     for attempt in range(1, max_attempts + 1):
+        raw = None
         try:
             raw, meta = llm.chat_json(messages, SCHEMA, model=model, max_tokens=6144, num_ctx=8192)
             seconds += meta["seconds"]
@@ -157,7 +159,8 @@ def extract_pdf(path: Path, model: str | None = None, max_attempts: int = 2) -> 
                 math = arithmetic_issues(inv)
                 return dict(invoice=inv, status="ok", issues=math, attempts=attempt, llm_seconds=round(seconds, 1),
                             supplier_error_suspected=bool(math))
-        messages += [{"role": "assistant", "content": raw if inv is None else inv.model_dump_json()},
+        previous = inv.model_dump_json() if inv is not None else json.dumps(raw, default=str) if raw else "(no valid JSON)"
+        messages += [{"role": "assistant", "content": previous},
                      {"role": "user", "content": "Your extraction has problems:\n- " + "\n- ".join(issues)
                       + "\nRe-read the document and return the corrected JSON. Copy printed values exactly."}]
     return dict(invoice=inv, status="needs_review", issues=issues, attempts=max_attempts,
