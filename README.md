@@ -74,7 +74,7 @@ To show the analysis is not only tuned to synthetic data, `p2p.public.secop` dow
 | Contracts / buying entities / supplier companies | 51,611 / 2,773 / 10,902 |
 | Contracted value (2 implausible values excluded) | COP 19.75 trillion, median COP 45.8 million |
 | Direct awards (no competition) | 4.2% of contracts |
-| Awarded to SMEs | 83.9% |
+| Awarded to SMEs | 83.9% of contracts, 57.9% of value |
 | Top 10 suppliers' share / HHI | 15.2% / 55 (unconcentrated) |
 
 What the data shows:

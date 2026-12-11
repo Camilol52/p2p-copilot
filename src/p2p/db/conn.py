@@ -11,7 +11,9 @@ Two privilege levels:
 from __future__ import annotations
 
 import contextlib
+import subprocess
 import threading
+import time
 from functools import lru_cache
 from pathlib import Path
 from typing import Iterator
@@ -38,6 +40,19 @@ _init_lock = threading.Lock()
 _uri_cache: list[str] = []
 
 
+def _start_embedded(pgserver, pgdir: str, wait_s: float = 120):
+    """Start or attach to the embedded server. After a power cut Postgres replays its log before accepting
+    connections, which can take longer than the 10 s pgserver allows, so keep trying until it is ready."""
+    deadline = time.monotonic() + wait_s
+    while True:
+        try:
+            return pgserver.get_server(pgdir, cleanup_mode=None)  # keeps running between processes
+        except (subprocess.TimeoutExpired, AssertionError):
+            if time.monotonic() > deadline:
+                raise
+            time.sleep(2)
+
+
 def _server_uri() -> str:
     """Starts (or attaches to) the embedded server once per process; thread-safe for concurrent API requests."""
     if _uri_cache:
@@ -51,7 +66,7 @@ def _server_uri() -> str:
 
                 pgdir = settings.data_dir / "pg"
                 pgdir.mkdir(parents=True, exist_ok=True)
-                srv = pgserver.get_server(str(pgdir), cleanup_mode=None)  # keeps running between processes
+                srv = _start_embedded(pgserver, str(pgdir))
                 _uri_cache.append(srv.get_uri())
     return _uri_cache[0]
 
