@@ -6,7 +6,6 @@ An answer that fails verification is retried once, then replaced by an honest "n
 from __future__ import annotations
 
 import re
-from decimal import Decimal
 
 from p2p import llm
 from p2p.ingest.pdf import numbers_in
@@ -70,7 +69,7 @@ def answer(question: str, k: int = 5, model: str | None = None, doc_id: int | No
             {"role": "user", "content": f"Excerpts:\n{ctx}\n\nQuestion: {question}"}]
     problems: list[str] = []
     meta_s = 0.0
-    for attempt in range(2):
+    for _ in range(2):
         out, meta = llm.chat_json(msgs, SCHEMA, model=model, max_tokens=400, num_ctx=8192)
         meta_s += meta["seconds"]
         found, text = bool(out.get("found")), (out.get("answer") or "").strip()

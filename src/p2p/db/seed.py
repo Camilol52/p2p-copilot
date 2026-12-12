@@ -67,7 +67,7 @@ def seed(reset: bool = True, verbose: bool = True) -> dict:
                     c.execute("insert into contract_prices values (%s,%s,%s)", (cid, prod_id[p["sku"]], p["cost"]))
 
         for po in erp["purchase_orders"]:
-            amount = sum(Decimal(str(l["qty"])) * Decimal(str(l["unit_price"])) for l in po["lines"])
+            amount = sum(Decimal(str(line["qty"])) * Decimal(str(line["unit_price"])) for line in po["lines"])
             approver = approver_for(amount * fx[po["currency"]], po["site"])
             ts = datetime.fromisoformat(po["order_date"]).replace(tzinfo=timezone.utc)
             po_id = c.execute(
@@ -77,10 +77,10 @@ def seed(reset: bool = True, verbose: bool = True) -> dict:
                  "received" if po["receipt"] else "approved", f"buyer.{po['site'].lower()}", approver, ts)
             ).fetchone()["po_id"]
             line_ids = {}
-            for l in po["lines"]:
-                line_ids[l["line_no"]] = c.execute(
+            for line in po["lines"]:
+                line_ids[line["line_no"]] = c.execute(
                     "insert into po_lines(po_id,line_no,product_id,qty,unit_price) values (%s,%s,%s,%s,%s) "
-                    "returning po_line_id", (po_id, l["line_no"], prod_id[l["sku"]], l["qty"], l["unit_price"])
+                    "returning po_line_id", (po_id, line["line_no"], prod_id[line["sku"]], line["qty"], line["unit_price"])
                 ).fetchone()["po_line_id"]
             if po["receipt"]:
                 r = po["receipt"]
@@ -101,7 +101,7 @@ def seed(reset: bool = True, verbose: bool = True) -> dict:
 
     # Historical invoices (archive). XML goes through the real deterministic parser; PDFs of the past are
     # loaded from the previous system's records (LLM extraction is exercised on the inbox and in evals).
-    truth = [json.loads(l) for l in open(settings.root / "evals/datasets/invoices_truth.jsonl", encoding="utf-8")]
+    truth = [json.loads(line) for line in (settings.root / "evals/datasets/invoices_truth.jsonl").read_text(encoding="utf-8").splitlines()]
     archive = sorted((t for t in truth if t["split"] == "archive"), key=lambda t: (t["issue_date"], t["file"]))
     counts = {"xml": 0, "pdf_history": 0}
     for t in archive:

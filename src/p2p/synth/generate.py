@@ -236,12 +236,12 @@ def make_invoices(rng, s, po, idate: date, seq: int, prod: dict, site_country: s
         anomalies.append(dict(type=kind, line_no=i + 1))
     elif kind == "qty_over_received":
         i = rng.randrange(len(lines))
-        po_qty = next(l["qty"] for l in po["lines"] if l["sku"] == lines[i]["sku"])
+        po_qty = next(line["qty"] for line in po["lines"] if line["sku"] == lines[i]["sku"])
         pack = prod[lines[i]["sku"]]["pack"]
         lines[i]["qty"] = Decimal(max(po_qty, int(lines[i]["qty"]) + pack))
         anomalies.append(dict(type=kind, line_no=i + 1))
     elif kind == "unknown_item":
-        others = [k for k, p in prod.items() if p["supplier"] == s.code and k not in {l["sku"] for l in lines}]
+        others = [k for k, p in prod.items() if p["supplier"] == s.code and k not in {line["sku"] for line in lines}]
         if others:
             sku = rng.choice(others)
             lines.append(dict(sku=sku, qty=Decimal(prod[sku]["pack"]), unit_price=Decimal(str(prod[sku]["cost"]))))
@@ -250,18 +250,18 @@ def make_invoices(rng, s, po, idate: date, seq: int, prod: dict, site_country: s
             kind = None
 
     out_lines = []
-    for n, l in enumerate(lines, 1):
-        total = q2(l["qty"] * l["unit_price"])
-        out_lines.append(dict(line_no=n, item_code=l["sku"], description=prod[l["sku"]]["description"],
-                              qty=l["qty"], unit_price=l["unit_price"], line_total=total, tax_rate=tax_rate,
+    for n, line in enumerate(lines, 1):
+        total = q2(line["qty"] * line["unit_price"])
+        out_lines.append(dict(line_no=n, item_code=line["sku"], description=prod[line["sku"]]["description"],
+                              qty=line["qty"], unit_price=line["unit_price"], line_total=total, tax_rate=tax_rate,
                               tax_amount=q2(total * tax_rate / 100)))
     if kind == "arithmetic_error":
         i = rng.randrange(len(out_lines))
         out_lines[i]["line_total"] = q2(out_lines[i]["line_total"] * Decimal("1.1"))
         out_lines[i]["tax_amount"] = q2(out_lines[i]["line_total"] * tax_rate / 100)
         anomalies.append(dict(type=kind, line_no=i + 1))
-    subtotal = sum((l["line_total"] for l in out_lines), Decimal(0))
-    tax_total = sum((l["tax_amount"] for l in out_lines), Decimal(0))
+    subtotal = sum((line["line_total"] for line in out_lines), Decimal(0))
+    tax_total = sum((line["tax_amount"] for line in out_lines), Decimal(0))
     if kind == "tax_error":
         if tax_rate > 0:
             tax_total = q2(subtotal * (tax_rate + 3) / 100)

@@ -169,7 +169,10 @@ def write_all(out: Path, products: list[dict], rng) -> tuple[list[dict], list[di
 
 def supplier_questions(s, items, rng) -> list[dict]:
     n = s.name
-    sec = (lambda es_, en_: es_ if s.language == "es" else en_)
+
+    def sec(es_, en_):
+        return es_ if s.language == "es" else en_
+
     q = []
 
     def add(question, lang, section, expect=None, number=None, abstain=False):

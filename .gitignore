@@ -7,7 +7,10 @@ __pycache__/
 var/
 data/raw/
 data/generated/
-pruebas/_*
+# personal study notes
+docs/aprende/
+# local scratch files
+pruebas/
 web/node_modules/
 web/.next/
 evals/results/*.jsonl

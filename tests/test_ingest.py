@@ -1,7 +1,6 @@
 """Deterministic parsing and verification, on generated files (no LLM)."""
 import json
 from decimal import Decimal
-from pathlib import Path
 
 from p2p.config import settings
 from p2p.ingest.models import InvoiceData, arithmetic_issues
@@ -9,7 +8,7 @@ from p2p.ingest.pdf import grounding_issues, numbers_in, pdf_text
 from p2p.ingest.ubl import UBLError, parse_ubl
 from p2p.synth.master import nit_check_digit
 
-TRUTH = [json.loads(l) for l in open(settings.root / "evals/datasets/invoices_truth.jsonl", encoding="utf-8")]
+TRUTH = [json.loads(line) for line in (settings.root / "evals/datasets/invoices_truth.jsonl").read_text(encoding="utf-8").splitlines()]
 
 
 def test_nit_check_digit():
@@ -31,7 +30,7 @@ def test_ubl_rejects_xxe():
     evil = b'<?xml version="1.0"?><!DOCTYPE x [<!ENTITY e SYSTEM "file:///c:/windows/win.ini">]><x>&e;</x>'
     try:
         parse_ubl(evil)
-        assert False, "should reject"
+        raise AssertionError("should reject")
     except UBLError:
         pass
 

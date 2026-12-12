@@ -222,7 +222,10 @@ def _profit(r: _Report, full: bool) -> None:
     else:
         r.notes.append(_("Gross profit is sales minus the contract cost of what was sold. It uses today's contract prices for every date and does not subtract rent, payroll or taxes.",
                          "La ganancia bruta es ventas menos el costo pactado de lo vendido. Usa los precios de contrato actuales para todas las fechas y no descuenta arriendo, nómina ni impuestos."))
-    old = (lambda c: None if prev is None else _f(prev[c]))
+
+    def old(col):
+        return None if prev is None else _f(prev[col])
+
     r.kpi(_("Sales", "Ventas"), rev, "usd", old("revenue"))
     r.kpi(_("Gross profit", "Ganancia bruta"), profit, "usd", old("profit"))
     r.kpi(_("Gross margin", "Margen bruto"), margin, "pct", None if prev is None else old("profit") / old("revenue"), points=True)

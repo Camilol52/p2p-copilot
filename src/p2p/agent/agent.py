@@ -1,19 +1,14 @@
-"""The copilot agent: a tool-calling loop over a local LLM with output verification.
+"""Tool-calling loop for the copilot, plus the checks that run on its answers.
 
-Guarantees, enforced in code (not only in the prompt):
-* An answer with no lookup behind it is not accepted as is: a constrained routing step has to pick a tool, or state that
-  the message needs no company data.
-* Numbers in the final answer must appear in tool results (or the question). Otherwise up to two correction rounds;
-  then the answer carries an explicit warning, or is withheld if no tool was used at all.
-* The agent can read data and create DRAFT purchase orders; it can never approve, pay or modify records.
-* Tool results are wrapped as data; instructions inside documents or invoices are not followed.
-* Every turn returns a full trace (tools, arguments, results, timings) for observability and audit.
+The prompt asks the model to behave; the code below is what actually enforces it. An answer needs a lookup behind it,
+and its figures have to exist in what the tools returned. The trace of every turn goes back to the UI.
 """
 from __future__ import annotations
 
 import json
 import re
 import time
+from decimal import Decimal
 
 from p2p import llm, workspace
 from p2p.agent import tools as T
@@ -21,6 +16,8 @@ from p2p.db.conn import audit, connection
 from p2p.ingest.pdf import numbers_in
 
 MAX_STEPS = 6
+MAX_CORRECTIONS = 2
+TENTH = Decimal("0.1")
 
 SYSTEM = """You are the procure-to-pay copilot of {company}. Sites: {sites}. Today is {today}.
 
@@ -64,10 +61,6 @@ def tidy(text: str) -> str:
     return re.sub(r"(?<![\d.,])(\d{1,3})([.,])(\d{3})(\d{3})(?![\d.,]*\d)", r"\1\2\3\2\4", text)
 
 
-def _tool_text(result) -> str:
-    return json.dumps(result, ensure_ascii=False, default=str)
-
-
 _MONTHS = ("ene jan|feb|mar|abr apr|may|jun|jul|ago aug|sep|oct|nov|dic dec").split("|")
 _MONTH = "(" + "|".join(_MONTHS).replace(" ", "|") + r")[a-z]*\.?"
 
@@ -83,6 +76,7 @@ def _written_dates(text: str, evidence: str) -> str:
 
 def _ungrounded(answer: str, evidence: str) -> list[str]:
     allowed = numbers_in(evidence)
+    percentages = {(a * 100).quantize(TENTH) for a in allowed if a < 1}   # tools return 0.949, people write 94.9%
     body = re.sub(r"\b(19|20)\d{2}-\d{2}-\d{2}\b", " ", answer)          # ISO dates are checked as text
     body = re.sub(r"\b(SUP-[A-Z]{2}-\d{2,4}|PO-\d{4}-\d{5}|GR-\d{4}-\d{5})\b", " ", body)
     body = _written_dates(body, evidence)
@@ -92,11 +86,8 @@ def _ungrounded(answer: str, evidence: str) -> list[str]:
         c = numbers_in(tok)
         if not c or c & allowed:
             continue
-        # allow percentages written from ratios (0.949 -> 94.9 %)
-        if any((x * 100).quantize(x.__class__("0.1")) in {(a * 100).quantize(a.__class__("0.1")) for a in allowed
-                                                            if a < 1} for x in [next(iter(c)) / 100]):
-            continue
-        bad.append(tok)
+        if next(iter(c)).quantize(TENTH) not in percentages:
+            bad.append(tok)
     return bad
 
 
@@ -120,6 +111,35 @@ def _route(ask: str, history: list[dict], model: str | None) -> dict | None:
     return {"function": {"name": pick["tool"], "arguments": args}}
 
 
+def _call_tool(call: dict, step: int) -> tuple[str, dict]:
+    """Runs one tool call. Returns its result as text and the entry for the trace."""
+    fn = call.get("function", {})
+    name, args = fn.get("name"), fn.get("arguments") or {}
+    if isinstance(args, str):
+        try:
+            args = json.loads(args)
+        except json.JSONDecodeError:
+            args = {}
+    start = time.perf_counter()
+    try:
+        result, ok = T.call(name, args), True
+    except T.ToolError as e:
+        result, ok = {"error": str(e)}, False
+    except Exception as e:  # the model gets the error and can try something else
+        result, ok = {"error": f"{type(e).__name__}: {str(e)[:200]}"}, False
+    text = json.dumps(result, ensure_ascii=False, default=str)
+    return text, dict(step=step, tool=name, args=args, ok=ok, seconds=round(time.perf_counter() - start, 2),
+                      result_preview=text[:600])
+
+
+def _withheld(question: str) -> str:
+    if language(question) == "Spanish":
+        return ("No pude confirmar esa respuesta con los datos, así que prefiero no mostrarla. "
+                "Intenta preguntarlo con más detalle.")
+    return ("I could not confirm that answer with the data, so I would rather not show it. "
+            "Please ask again with more detail.")
+
+
 def run(question: str, history: list[dict] | None = None, model: str | None = None, actor: str = "user",
         think: bool = False) -> dict:
     t0 = time.perf_counter()
@@ -141,31 +161,15 @@ def run(question: str, history: list[dict] | None = None, model: str | None = No
         if calls and not force_final:
             msgs.append({"role": "assistant", "content": msg.get("content", ""), "tool_calls": calls})
             for call in calls:
-                fn = call.get("function", {})
-                name, args = fn.get("name"), fn.get("arguments") or {}
-                if isinstance(args, str):
-                    try:
-                        args = json.loads(args)
-                    except json.JSONDecodeError:
-                        args = {}
-                ts = time.perf_counter()
-                try:
-                    result = T.call(name, args)
-                    ok = True
-                except T.ToolError as e:
-                    result, ok = {"error": str(e)}, False
-                except Exception as e:  # unexpected failure: report to the model, keep going
-                    result, ok = {"error": f"{type(e).__name__}: {str(e)[:200]}"}, False
-                text = _tool_text(result)
+                text, entry = _call_tool(call, step)
                 evidence.append(text)
-                trace.append(dict(step=step, tool=name, args=args, ok=ok, seconds=round(time.perf_counter() - ts, 2),
-                                  result_preview=text[:600]))
-                msgs.append({"role": "tool", "tool_name": name,
-                             "content": f"<tool_result name=\"{name}\">\n{text[:12000]}\n</tool_result>"})
+                trace.append(entry)
+                msgs.append({"role": "tool", "tool_name": entry["tool"],
+                             "content": f"<tool_result name=\"{entry['tool']}\">\n{text[:12000]}\n</tool_result>"})
             continue
         answer = (msg.get("content") or "").strip()
         bad = _ungrounded(answer, "\n".join(evidence))
-        if bad and corrections < 2 and not force_final:
+        if bad and corrections < MAX_CORRECTIONS and not force_final:
             corrections += 1
             msgs += [{"role": "assistant", "content": answer},
                      {"role": "user", "content": "Verification: these figures do not appear in any tool result: "
@@ -176,9 +180,7 @@ def run(question: str, history: list[dict] | None = None, model: str | None = No
         if bad:
             verified = False
             if not any(t["ok"] for t in trace):  # nothing was looked up: the figures are made up, so nobody sees them
-                answer = ("No pude confirmar esa respuesta con los datos, así que prefiero no mostrarla. Intenta preguntarlo con más detalle."
-                          if language(question) == "Spanish" else
-                          "I could not confirm that answer with the data, so I would rather not show it. Please ask again with more detail.")
+                answer = _withheld(question)
             warning = "Some figures could not be verified against the data: " + ", ".join(bad)
         break
     answer = tidy(answer)

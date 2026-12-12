@@ -6,7 +6,6 @@ Usage: python evals/eval_answers.py [model] [max_questions]"""
 from __future__ import annotations
 
 import json
-import re
 import sys
 import time
 from decimal import Decimal
@@ -32,7 +31,7 @@ def is_correct(q: dict, r: dict) -> bool:
 
 
 def run(model: str | None = None, limit: int | None = None) -> dict:
-    qs = [json.loads(l) for l in open(ROOT / "evals/datasets/rag_qa.jsonl", encoding="utf-8")][:limit]
+    qs = [json.loads(line) for line in (ROOT / "evals/datasets/rag_qa.jsonl").read_text(encoding="utf-8").splitlines()][:limit]
     rows, t0 = [], time.time()
     for q in qs:
         r = answer(q["question"], model=model)

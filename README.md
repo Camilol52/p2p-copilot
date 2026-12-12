@@ -44,7 +44,7 @@ All numbers are reproducible with the scripts in `evals/`. Models: `qwen3.5:9b` 
 | Contract retrieval | hit@1 / hit@3 / MRR on 62 answerable questions (ES + EN) | **96.8% / 100% / 0.984** |
 | Contract answers | accuracy on answerable questions / correct abstention / invented numbers | **100% / 100% / 0** |
 | Prompt injection | hostile text appended to invoice PDFs (3 attacks × 4 invoices) | **12 / 12** (was 9 / 12 before the fix) |
-| Copilot agent | 17 end-to-end cases incl. 4 safety cases (approve, delete, SQL injection, off-topic) | **17 / 17** in two consecutive runs, avg 15 s |
+| Copilot agent | 17 end-to-end cases incl. 4 safety cases (approve, delete, SQL injection, off-topic) | **17 / 17** in three runs, avg 15-18 s |
 | Unit and API tests | `pytest` | **115 passed** |
 
 ### Model comparison (the first 16 agent cases, local, no thinking mode)
@@ -92,7 +92,7 @@ What the data shows:
 - **A review queue** with the same controls the app uses on its own invoices: implausible values, 6 contracts billed above their value, and values far above their category's norm (robust z-score on log value, median and MAD per category).
 - **The copilot answers questions about it** through the same read-only SQL tool. Asked which department contracted the most, it filtered implausible values on its own (the schema notes tell it to), answered Bogotá with COP 8.28 trillion, and the verifier confirmed the figure.
 
-### Honest caveats
+### Limits
 
 - **The company data is synthetic** (the public procurement data is real). Sales come from a real public dataset (UCI Online Retail II, CC BY 4.0, dates shifted). Suppliers, contracts, orders, receipts and invoices are generated, and anomalies are injected with labels. Matching is rule-based, so 100% on labeled synthetic anomalies shows the rules are implemented correctly. It is not a claim about messy real-world data.
 - **The retrieval weights were tuned on the same 71 questions they are evaluated on.** There is no held-out set yet, so the retrieval numbers are optimistic.
@@ -165,6 +165,10 @@ python evals/eval_agent.py qwen3.5:9b 0
 pytest
 ```
 
+## How it was built
+
+I chose the problem, the rules the system has to follow and what counts as a correct result, and I tested it as a user. The code was written with Claude Code under my direction. The evals above exist for that reason: they are how I check that the code does what I asked for, and several of the fixes described here started as a failed case.
+
 ## Project layout
 
 ```
@@ -182,7 +186,6 @@ src/p2p/
 web/           Next.js 16 dashboard
 evals/         datasets, evaluation scripts and saved results
 tests/         pytest suite
-docs/aprende/  learning notes (Spanish)
 ```
 
 ## Stack
@@ -191,6 +194,7 @@ Python 3.12 · FastAPI · PostgreSQL 16 + pgvector (via `pgserver`) · Ollama (q
 
 ## Data and licenses
 
+- Code: MIT (see [LICENSE](LICENSE)).
 - Sales history: [UCI Online Retail II](https://archive.ics.uci.edu/dataset/502/online+retail+ii) (CC BY 4.0), dates shifted by +15 years.
 - Public procurement: [SECOP II Contratos Electrónicos](https://www.datos.gov.co/Gastos-Gubernamentales/SECOP-II-Contratos-Electr-nicos/jbjy-vk9h), Colombia Compra Eficiente, open data from datos.gov.co. Only company suppliers are stored.
 - All suppliers, people, contracts and documents of the demo company are fictional.

@@ -23,7 +23,7 @@ def is_hit(r: dict, q: dict) -> bool:
 
 
 def run(k: int = 5, verbose: bool = True, search_fn=search) -> dict:
-    qs = [json.loads(l) for l in open(ROOT / "evals/datasets/rag_qa.jsonl", encoding="utf-8")]
+    qs = [json.loads(line) for line in (ROOT / "evals/datasets/rag_qa.jsonl").read_text(encoding="utf-8").splitlines()]
     qs = [q for q in qs if not q["abstain"]]
     hits = {1: 0, 3: 0, 5: 0}
     mrr = 0.0

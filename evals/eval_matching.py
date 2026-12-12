@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def run(verbose: bool = True) -> dict:
-    truth = [json.loads(l) for l in open(ROOT / "evals/datasets/invoices_truth.jsonl", encoding="utf-8")]
+    truth = [json.loads(line) for line in (ROOT / "evals/datasets/invoices_truth.jsonl").read_text(encoding="utf-8").splitlines()]
     db = read_df("""select i.invoice_id, i.source_file, i.status, coalesce(string_agg(distinct e.type, ','), '') types
                     from invoices i left join match_exceptions e using (invoice_id)
                     group by 1,2,3""")

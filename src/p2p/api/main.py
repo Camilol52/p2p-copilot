@@ -89,7 +89,7 @@ def users():
     return [{"id": k, "name": v} for k, v in people().items()]
 
 
-# ------------------------------------------------------------------ dashboard
+# dashboard
 @app.get("/api/overview")
 def overview():
     return kpis.overview()
@@ -130,7 +130,7 @@ def price_variance():
     return records(kpis.price_variance())
 
 
-# ------------------------------------------------------------------ invoices & exceptions
+# invoices & exceptions
 @app.get("/api/exceptions")
 def exceptions(status: str = "open", supplier: str | None = None, type: str | None = None):
     return records(kpis.exceptions(status, supplier, type))
@@ -223,7 +223,7 @@ async def upload(file: UploadFile = File(...), user: str = Depends(current_user)
     return ingest_file(dest, actor=user)
 
 
-# ------------------------------------------------------------------ planning & purchase orders
+# planning & purchase orders
 @app.get("/api/forecast/{site}/{sku:path}")
 def forecast_series(site: str, sku: str):
     hist = read_df("""select date_trunc('week', sale_date)::date week, sum(qty)::float qty from sales
@@ -281,12 +281,12 @@ def decision(po_number: str, body: Decision, user: str = Depends(current_user)):
     try:
         return decide(po_number, user, body.approve, body.note)
     except ApprovalError as e:
-        raise HTTPException(403, str(e))
+        raise HTTPException(403, str(e)) from e
     except ValueError as e:
-        raise HTTPException(404, str(e))
+        raise HTTPException(404, str(e)) from e
 
 
-# ------------------------------------------------------------------ AI
+# AI
 class ChatRequest(BaseModel):
     question: str = Field(min_length=2, max_length=2000)
     history: list[dict] = Field(default_factory=list, max_length=20)
@@ -313,7 +313,7 @@ def documents_ask(body: AskRequest):
     try:
         return ask_docs(body.question, doc_id=body.doc_id)
     except (llm.LLMError, httpx.HTTPError) as e:
-        raise HTTPException(503, f"Local model unavailable: {type(e).__name__}")
+        raise HTTPException(503, f"Local model unavailable: {type(e).__name__}") from e
 
 
 @app.post("/api/documents/upload")
@@ -326,9 +326,9 @@ async def document_upload(file: UploadFile = File(...), user: str = Depends(curr
     try:
         return await run_in_threadpool(add_contract, data, Path(file.filename or "contract.pdf").name, user)
     except BadDocument as e:
-        raise HTTPException(400, str(e))
+        raise HTTPException(400, str(e)) from e
     except (llm.LLMError, httpx.HTTPError) as e:
-        raise HTTPException(503, f"Local model unavailable: {type(e).__name__}")
+        raise HTTPException(503, f"Local model unavailable: {type(e).__name__}") from e
 
 
 @app.post("/api/documents/{doc_id}/delete")
@@ -340,7 +340,7 @@ def document_delete(doc_id: int, user: str = Depends(current_user)):
     return {"removed": doc_id}
 
 
-# ------------------------------------------------------------------ whose data: the demo or the person's own company
+# whose data: the demo or the person's own company
 def _workspace() -> dict:
     with workspace.using("demo"):
         fx = read_df("select currency, (1 / rate_to_usd)::float per_usd from fx_rates").set_index("currency").per_usd.to_dict()
@@ -362,7 +362,7 @@ def workspace_switch(body: Switch, user: str = Depends(current_user)):
     try:
         workspace.activate(body.name)
     except ValueError as e:
-        raise HTTPException(404, str(e))
+        raise HTTPException(404, str(e)) from e
     return _workspace()
 
 
@@ -423,7 +423,7 @@ def audit_log(limit: int = 100):
                            "from audit_log order by audit_id desc limit :l", {"l": min(limit, 500)}))
 
 
-# ------------------------------------------------------------------ reports
+# reports
 class ReportRequest(BaseModel):
     kind: Literal["executive", "profit", "spend", "invoices", "suppliers", "stock"]
     start: date
@@ -446,7 +446,7 @@ def _report(b: ReportRequest) -> dict:
     try:
         return build_report(b.kind, b.start, b.end, b.lang, b.site, b.supplier, b.category)
     except ValueError as e:
-        raise HTTPException(400, str(e))
+        raise HTTPException(400, str(e)) from e
 
 
 @app.get("/api/reports/options")
@@ -482,7 +482,7 @@ def approval_rule(amount_usd: float, site: str = ""):
     return {"required_role": required_role(Decimal(str(amount_usd)), site)}
 
 
-# ---------------------------------------------------------------- real public procurement data (SECOP II)
+# real public procurement data (SECOP II)
 from p2p.public import secop  # noqa: E402
 
 
@@ -532,10 +532,10 @@ def public_sync(user: str = Depends(current_user)):
     try:
         return secop.sync()
     except Exception as e:  # network errors are reported, never crash the app
-        raise HTTPException(502, f"could not reach datos.gov.co: {type(e).__name__}")
+        raise HTTPException(502, f"could not reach datos.gov.co: {type(e).__name__}") from e
 
 
-# ---------------------------------------------------------------- live stream (Server-Sent Events)
+# live stream (Server-Sent Events)
 def _live_snapshot() -> dict:
     o = kpis.overview()
     status = read_df("select status, count(*) n from invoices group by 1")

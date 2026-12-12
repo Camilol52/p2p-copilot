@@ -25,7 +25,6 @@ import numpy as np
 import pandas as pd
 
 from p2p import workspace
-from p2p.config import settings
 from p2p.db import conn as db
 from p2p.db.conn import audit
 
@@ -238,7 +237,7 @@ def top_suppliers(n: int = 10) -> pd.DataFrame:
 def review_queue(n: int = 25) -> pd.DataFrame:
     """Contracts a control team would look at first: billed above contract value, or a value far above what is
     normal for its category (robust z-score of log value, median/MAD within category)."""
-    df = read_df(f"""
+    df = read_df("""
         select contract_id, entity, supplier, category, modality, signed_at, value_cop::float, billed_cop::float,
                implausible from secop_contracts where value_cop > 0""")
     if df.empty:
