@@ -5,6 +5,7 @@ import { fmtMoney, fmtNum, get, post } from "@/lib/api";
 import { Lang, t } from "@/lib/i18n";
 import { play } from "@/lib/sound";
 import { L, message, roleName, statusName } from "@/lib/translate";
+import { useWorkspace } from "@/lib/workspace";
 
 type PO = {
   po_number: string; supplier: string; supplier_name: string; site: string; order_date: string; currency: string; status: string;
@@ -12,6 +13,7 @@ type PO = {
 };
 
 export default function Approvals({ lang, user }: { lang: Lang; user: string }) {
+  const { currency } = useWorkspace();
   const [pos, setPos] = useState<PO[]>([]);
   const [roles, setRoles] = useState<Record<string, string>>({});
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -47,7 +49,7 @@ export default function Approvals({ lang, user }: { lang: Lang; user: string }) 
         {L(lang, "Policy: up to USD 1,500, the manager of that site approves; up to USD 12,000, the head of procurement; above that, the CFO. Whoever created a draft can never approve it, and AI agents cannot approve at all. Every decision is written to the audit log.",
           "Política: hasta USD 1.500 aprueba la gerencia de esa sede; hasta USD 12.000, el jefe de compras; por encima, la dirección financiera. Quien crea un borrador no puede aprobarlo y un agente de IA nunca puede aprobar. Cada decisión queda en la auditoría.")}
       </div>
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <div className="seg">
           {["draft", "approved", "rejected", "received"].map((s) => (
             <button key={s} aria-pressed={status === s} onClick={() => setStatus(s)} >{statusName(s, lang)}</button>
@@ -62,7 +64,7 @@ export default function Approvals({ lang, user }: { lang: Lang; user: string }) 
       )}
       <section className="card overflow-x-auto p-5">
         <table className="data-table">
-          <thead><tr><th>{L(lang, "PO", "Orden")}</th><th>{L(lang, "Supplier", "Proveedor")}</th><th>{t("site", lang)}</th><th>{L(lang, "Lines", "Líneas")}</th><th>{L(lang, "Amount", "Valor")}</th><th>USD</th><th>{L(lang, "Created by", "Creada por")}</th><th>{status === "draft" ? t("requires", lang) : L(lang, "Approved by", "Aprobada por")}</th><th></th></tr></thead>
+          <thead><tr><th>{L(lang, "PO", "Orden")}</th><th>{L(lang, "Supplier", "Proveedor")}</th><th>{t("site", lang)}</th><th>{L(lang, "Lines", "Líneas")}</th><th>{L(lang, "Amount", "Valor")}</th><th>{L(lang, `In ${currency}`, `En ${currency}`)}</th><th>{L(lang, "Created by", "Creada por")}</th><th>{status === "draft" ? t("requires", lang) : L(lang, "Approved by", "Aprobada por")}</th><th></th></tr></thead>
           <tbody>
             {pos.length === 0 && <tr><td colSpan={9} className="text-[var(--ink-2)]">{L(lang, "Nothing here. Create drafts in Planning or ask the copilot.", "No hay nada aquí. Crea borradores en Planeación o pídeselos al copiloto.")}</td></tr>}
             {pos.map((p) => (

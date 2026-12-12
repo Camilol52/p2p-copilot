@@ -161,7 +161,7 @@ export default function Overview({ lang, onOpen }: { lang: Lang; onOpen: (k: Key
           <p className="mt-3 text-[11px] text-[var(--ink-3)]">{L(lang, "Green ok, amber watch, red low. On time 90/85%, complete 98/95%, clean 90/85%.", "Verde bien, ámbar atención, rojo bajo. A tiempo 90/85 %, completo 98/95 %, sin errores 90/85 %.")}</p>
         </section>
         <section className="card rise p-6">
-          <div className="mb-3 flex items-center justify-between">
+          <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
             <h3 className="text-[15px] font-semibold tracking-tight">{t("activity", lang)}</h3>
             <span className="badge"><span className={`dot ${connected ? "live-dot" : ""}`} style={{ background: connected ? "var(--good)" : "var(--axis)" }} />{t("live", lang)}</span>
           </div>

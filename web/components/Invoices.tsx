@@ -88,7 +88,7 @@ export default function Invoices({ lang, active }: { lang: Lang; active: boolean
     <div className="space-y-6">
       <div className="grid gap-6 lg:grid-cols-[1.2fr_1fr]">
         <section className="card p-5">
-          <div className="mb-3 flex items-center justify-between">
+          <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
             <h3 className="text-sm font-semibold">{own ? L(lang, "Check an invoice", "Revisar una factura") : t("inbox", lang)}</h3>
             <span className="text-xs text-[var(--ink-2)]">{!own && `${pending.length} `}{own ? L(lang, "XML reads instantly, PDF takes 30 to 90 s", "XML se lee al instante, PDF tarda de 30 a 90 s") : L(lang, "pending · XML reads instantly, PDF takes 30 to 90 s", "pendientes · XML se lee al instante, PDF tarda de 30 a 90 s")}</span>
           </div>
@@ -147,7 +147,7 @@ export default function Invoices({ lang, active }: { lang: Lang; active: boolean
       </div>
 
       <section className="card p-5">
-        <div className="mb-3 flex items-center justify-between">
+        <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
           <h3 className="text-sm font-semibold">{t("openExceptions", lang)}</h3>
           <span className="text-xs text-[var(--ink-2)]">{exc.length} {L(lang, "open", "abiertas")} · {fmtTotal(exc.reduce((s, e) => s + (e.impact_usd ?? 0), 0))} {L(lang, "at risk", "en riesgo")}</span>
         </div>

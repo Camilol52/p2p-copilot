@@ -98,7 +98,7 @@ export default function Planning({ lang }: { lang: Lang }) {
       )}
 
       <section className="card p-5">
-        <div className="mb-3 flex items-center justify-between">
+        <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
           <h3 className="text-sm font-semibold">{t("reorder", lang)}</h3>
           <span className="text-xs text-[var(--ink-2)]">{L(lang, "Forecast until the next delivery + 2 weeks + safety stock, rounded to full packs", "Pronóstico hasta la próxima entrega + 2 semanas + reserva de seguridad, en paquetes completos")}</span>
         </div>
