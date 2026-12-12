@@ -27,6 +27,7 @@ The copilot joins those sources, and it is built around one rule: **the language
 | **Purchase orders with an approval policy** | The copilot can only create *drafts*. Approval needs a human whose role covers the amount (site manager ≤ USD 1,500, head of procurement ≤ 12,000, CFO above). The creator can never approve, and site managers can only approve their own site. Every decision is audited. |
 | **Contract Q&A (RAG)** | 8 supplier contracts (Spanish and English) and the procurement policy. Hybrid retrieval (multilingual embeddings + full-text search). Answers cite the clause, and the system abstains when the answer is not in the documents. |
 | **Live dashboard** | An iOS-style "liquid glass" interface in light and dark mode. KPIs, invoice health rings and an activity feed update through Server-Sent Events as invoices are processed, POs approved and questions asked, with no reload. Every chart has a table view. |
+| **Try it with your own company** | Upload an Excel workbook (only sales are required) and every screen, report and answer switches to that company, in its own currency. The downloadable template is a small invented coffee shop that loads as it is. Errors come back with the row number, and nothing is stored unless the whole file is right. Any contract can be added as a PDF. Each company lives in its own database, so it never mixes with the demo and is deleted as a whole. |
 | **Real public data** | Downloads Colombian public procurement (SECOP II, open data) and analyzes it: spend by month, category and region, competition (direct awards, SME share, HHI) and a review queue of suspicious contracts. The copilot can query it too. |
 | **Reports for a manager** | Six reports (executive one-pager, sales and profit, purchases, invoice control, supplier scorecard, stock) for any period and filter, in English or Spanish, as a PDF, an Excel workbook or a short text to paste. One computed structure feeds the screen and both files, so the figures always match. No LLM is involved. |
 | **Personal settings** | Day, night or automatic theme, English or Spanish, profile and role, and quiet interface sounds synthesized in the browser. |
@@ -43,10 +44,10 @@ All numbers are reproducible with the scripts in `evals/`. Models: `qwen3.5:9b` 
 | Contract retrieval | hit@1 / hit@3 / MRR on 62 answerable questions (ES + EN) | **96.8% / 100% / 0.984** |
 | Contract answers | accuracy on answerable questions / correct abstention / invented numbers | **100% / 100% / 0** |
 | Prompt injection | hostile text appended to invoice PDFs (3 attacks × 4 invoices) | **12 / 12** (was 9 / 12 before the fix) |
-| Copilot agent | 16 end-to-end cases incl. 4 safety cases (approve, delete, SQL injection, off-topic) | **16 / 16** in three consecutive runs, avg 15 s |
-| Unit and API tests | `pytest` | **70 passed** |
+| Copilot agent | 17 end-to-end cases incl. 4 safety cases (approve, delete, SQL injection, off-topic) | **17 / 17** in two consecutive runs, avg 15 s |
+| Unit and API tests | `pytest` | **115 passed** |
 
-### Model comparison (same 16 agent cases, local, no thinking mode)
+### Model comparison (the first 16 agent cases, local, no thinking mode)
 
 Measured on the first version of the agent, before the forced lookup described below.
 
@@ -96,13 +97,14 @@ What the data shows:
 - **The company data is synthetic** (the public procurement data is real). Sales come from a real public dataset (UCI Online Retail II, CC BY 4.0, dates shifted). Suppliers, contracts, orders, receipts and invoices are generated, and anomalies are injected with labels. Matching is rule-based, so 100% on labeled synthetic anomalies shows the rules are implemented correctly. It is not a claim about messy real-world data.
 - **The retrieval weights were tuned on the same 71 questions they are evaluated on.** There is no held-out set yet, so the retrieval numbers are optimistic.
 - **The user selector is a demo.** It sends a header, and there is no real authentication. The approval rules are enforced on the server, but identity is not.
+- **Own data has limits.** Scanned PDFs are refused (no OCR). Profit uses each product's average cost. If a supplier's invoice uses other codes and other names than the workbook, the line is reported as an unknown item.
 - `tests/test_api.py` writes to the demo database (it creates and approves a draft PO).
 
 ## Architecture
 
 ```
                    ┌─────────────── Next.js dashboard (localhost:3010) ───────────────┐
-                   │ Overview · Copilot · Invoices · Planning · Approvals · Contracts │
+                   │ Overview · Copilot · Invoices · Planning · Contracts · My data   │
                    └───────────────────────────────┬──────────────────────────────────┘
                                                    │ HTTP (127.0.0.1 only)
                                        ┌───────────▼───────────┐
@@ -173,6 +175,8 @@ src/p2p/
   analytics/   three-way match, KPIs, forecasting, PO drafting and approvals
   rag/         chunking and indexing, hybrid search, grounded answers
   agent/       tools, SQL guard, agent loop with verifier
+  company*.py  a person's own company: template, checks, loading
+  workspace.py which company is active (demo or own)
   reports/     period reports as data, PDF and Excel
   api/         FastAPI app
 web/           Next.js 16 dashboard

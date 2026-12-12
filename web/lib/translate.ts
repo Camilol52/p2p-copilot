@@ -1,6 +1,7 @@
 // Turns the codes and fixed-format messages that come from the API into the person's language.
 // Data that is a record of the world (company names, contract text, product names) is shown as it was written.
 import type { Lang } from "./i18n";
+import { siteName } from "./workspace";
 
 export const L = (lang: Lang, en: string, es: string) => (lang === "es" ? es : en);
 const pick = (m: Record<string, [string, string]>, k: string, lang: Lang) => (m[k] ? m[k][lang === "es" ? 1 : 0] : k.replaceAll("_", " "));
@@ -23,7 +24,8 @@ const ACTIONS: Record<string, [string, string]> = {
   exception_dismissed: ["Exception dismissed", "Excepción descartada"], seed: ["Demo data loaded", "Datos de la demo cargados"],
   index_documents: ["Contracts indexed", "Contratos indexados"], secop_download: ["Public data loaded", "Datos públicos cargados"],
   secop_sync: ["Public data synced", "Datos públicos sincronizados"], demo_reset: ["Demo restarted", "Demo reiniciada"],
-  report_export: ["Report exported", "Reporte exportado"],
+  report_export: ["Report exported", "Reporte exportado"], contract_upload: ["Contract added", "Contrato agregado"],
+  contract_removed: ["Contract removed", "Contrato quitado"], company_import: ["Company loaded", "Empresa cargada"],
 };
 export const actionName = (k: string, lang: Lang) => pick(ACTIONS, k, lang);
 
@@ -46,18 +48,16 @@ const ROLES: Record<string, [string, string]> = {
   cfo: ["Chief Financial Officer", "Dirección Financiera"], agent: ["AI agent", "Agente de IA"], matcher: ["Automatic match", "Cruce automático"],
   cli: ["Command line", "Línea de comandos"], system: ["System", "Sistema"], user: ["User", "Usuario"],
 };
-const CITY: Record<string, [string, string]> = { bog: ["Bogotá", "Bogotá"], mde: ["Medellín", "Medellín"], mex: ["Mexico City", "Ciudad de México"] };
 export function roleName(k: string, lang: Lang) {
   const [base, site] = k.split(".");
-  if (site && CITY[site]) {
-    const city = CITY[site][lang === "es" ? 1 : 0];
+  if (site) {
+    const city = siteName(site, lang);
     if (base === "site_manager") return L(lang, `Site manager, ${city}`, `Gerencia de sede, ${city}`);
     if (base === "buyer") return L(lang, `Buyer, ${city}`, `Compras, ${city}`);
   }
   return ROLES[k] ? pick(ROLES, k, lang) : k;
 }
-export const ROLE_IDS = ["ap_clerk", "site_manager.bog", "site_manager.mde", "site_manager.mex", "head_of_procurement", "cfo"];
-export const cityName = (code: string, lang: Lang) => CITY[code.toLowerCase()]?.[lang === "es" ? 1 : 0] ?? code;
+export const cityName = siteName;
 
 const ES_CATEGORY: Record<string, string> = {
   "Ceramics": "Cerámica", "Home Decor": "Decoración", "Bags": "Bolsos", "Kitchen & Baking": "Cocina y repostería", "Paper & Party": "Papelería y fiesta",
@@ -119,11 +119,18 @@ const MESSAGES: [RegExp, (...m: string[]) => string][] = [
   [/^PO (\S+) not found$/, (a) => `No existe la orden ${a}.`],
   [/^PO (\S+) is (\S+), only drafts can be decided$/, (a, b) => `La orden ${a} ya está en estado «${statusName(b, "es").toLowerCase()}»: solo se deciden borradores.`],
   [/^Segregation of duties: the creator of a PO cannot approve it\.$/, () => "Separación de funciones: quien crea una orden no puede aprobarla."],
-  [/^PO amount USD (\S+) requires (\S+); (\S+) is not enough\.$/, (a, b, c) => `La orden vale USD ${a} y requiere: ${role(b)}. Tu cargo (${role(c)}) no alcanza.`],
+  [/^PO amount (\S+ \S+) requires (\S+); (\S+) is not enough\.$/, (a, b, c) => `La orden vale ${a} y requiere: ${role(b)}. Tu cargo (${role(c)}) no alcanza.`],
   [/^A site manager can only approve purchase orders of their own site\.$/, () => "Una gerencia de sede solo aprueba órdenes de su propia sede."],
   [/^open exception not found$/, () => "Esa excepción ya estaba cerrada."],
   [/^only \.xml \(UBL 2\.1\) and \.pdf invoices are accepted$/, () => "Solo se aceptan facturas .xml (UBL 2.1) y .pdf."],
   [/^file larger than 10 MB$/, () => "El archivo pesa más de 10 MB."],
+  [/^only PDF contracts are accepted$/, () => "Solo se aceptan contratos en PDF. Si lo tienes en Word, guárdalo como PDF."],
+  [/^the PDF is protected with a password$/, () => "El PDF tiene contraseña. Quítala y vuelve a subirlo."],
+  [/^the PDF has more than (\d+) pages$/, (a) => `El PDF tiene más de ${a} páginas.`],
+  [/^the PDF has no readable text \(it looks like a scan\)$/, () => "El PDF es una foto o un escaneo y no tiene texto que se pueda leer."],
+  [/^the PDF is damaged and cannot be read$/, () => "El PDF está dañado y no se puede leer."],
+  [/^only \.xlsx and \.csv files are accepted$/, () => "Solo se aceptan archivos .xlsx y .csv."],
+  [/^another file is being loaded$/, () => "Ya se está cargando otro archivo. Espera a que termine."],
   [/^not a PDF file$/, () => "El archivo no es un PDF."],
   [/^(.+) is not printed in the document$/, (a) => `${a} no aparece impreso en el documento`],
   [/^Failed to fetch$/, () => "No hay conexión con la app local. Revisa que siga abierta."],
@@ -134,8 +141,8 @@ export function message(text: string | null | undefined, lang: Lang): string {
   const clean = text.replace(/^(Api)?Error: /, "");
   if (lang === "en") {
     if (clean === "Failed to fetch") return "The local app is not answering. Check that it is still open.";
-    const m = /^PO amount USD (\S+) requires (\S+); (\S+) is not enough\.$/.exec(clean);
-    return m ? `This order is worth USD ${m[1]} and requires: ${roleName(m[2], "en")}. Your role (${roleName(m[3], "en")}) is not enough.` : clean;
+    const m = /^PO amount (\S+ \S+) requires (\S+); (\S+) is not enough\.$/.exec(clean);
+    return m ? `This order is worth ${m[1]} and requires: ${roleName(m[2], "en")}. Your role (${roleName(m[3], "en")}) is not enough.` : clean;
   }
   for (const [re, f] of MESSAGES) {
     const m = re.exec(clean);

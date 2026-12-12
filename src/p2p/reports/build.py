@@ -10,11 +10,11 @@ from datetime import date, timedelta
 import pandas as pd
 
 from p2p.analytics.forecast import reorder_suggestions
-from p2p.analytics.kpis import TODAY, slow_movers
+from p2p import workspace
+from p2p.analytics.kpis import slow_movers
 from p2p.db.conn import read_df
 
 KINDS = ("executive", "profit", "spend", "invoices", "suppliers", "stock")
-SITE_NAMES = {"BOG": ("Bogotá", "Bogotá"), "MDE": ("Medellín", "Medellín"), "MEX": ("Mexico City", "Ciudad de México")}
 CATEGORIES_ES = {
     "Ceramics": "Cerámica", "Home Decor": "Decoración", "Bags": "Bolsos", "Kitchen & Baking": "Cocina y repostería",
     "Paper & Party": "Papelería y fiesta", "Lighting & Candles": "Iluminación y velas", "Textiles": "Textiles",
@@ -49,7 +49,7 @@ def fmt(v, kind: str, lang: str) -> str:
     if kind == "text":
         return str(v)
     if kind == "usd":
-        return f"USD {number(v, lang)}"
+        return f"{workspace.money()} {number(v, lang)}"
     if kind == "pct":
         return number(v * 100, lang, 1) + (" %" if lang == "es" else "%")
     return number(v, lang)
@@ -90,8 +90,10 @@ def _year_before(d: date) -> date:
     return d.replace(year=d.year - 1, day=28) if (d.month, d.day) == (2, 29) else d.replace(year=d.year - 1)
 
 
-def _coverage(table: str, col: str) -> tuple[date, date]:
+def _coverage(table: str, col: str) -> tuple[date, date] | None:
     r = read_df(f"select min({col}) a, max({col}) b from {table}").iloc[0]
+    if pd.isna(r.a):
+        return None
     return pd.Timestamp(r.a).date(), pd.Timestamp(r.b).date()
 
 
@@ -170,7 +172,7 @@ class _Report:
         if value is not None and before:
             ch = value - before if points else (value - before) / abs(before)
             unit = self._(" pts", " puntos") if points else self._("%", " %")
-            delta = {"text": ("" if round(abs(ch), 3) == 0 else "+" if ch >= 0 else "-") + number(abs(ch) * 100, self.lang, 1) + unit, "good": bool(ch >= 0)}
+            delta = {"text": ("" if round(abs(ch), 3) == 0 else "+" if ch >= 0 else "-") + number(abs(ch) * 100, self.lang, 1) + unit, "good": bool(ch >= 0 or round(abs(ch), 3) == 0)}
         self.kpis.append({"label": label, "value": value, "kind": kind, "text": self.fmt(value, kind), "delta": delta})
 
     def chart(self, type_, title, data, unit="usd"):
@@ -188,7 +190,11 @@ class _Report:
         return {"day": self._("by day", "por día"), "week": self._("by week", "por semana"), "month": self._("by month", "por mes")}[self.grain]
 
     def coverage(self, table: str, col: str, what: str) -> tuple[date, date]:
-        a, b = _coverage(table, col)
+        span = _coverage(table, col)
+        if span is None:
+            self.notes.append(self._(f"There are no {what.lower()} on record yet.", f"Aún no hay {what.lower()} registradas."))
+            return self.start, self.end
+        a, b = span
         if self.start < a or self.end > b:
             self.notes.append(self._(f"{what} on record run from {day(a, 'en')} to {day(b, 'en')}; days outside that range count as zero.",
                                      f"{what} registradas: del {day(a, 'es')} al {day(b, 'es')}. Los días fuera de ese rango cuentan como cero."))
@@ -210,8 +216,12 @@ def _profit(r: _Report, full: bool) -> None:
             prev = p
             r.notes.append(_(f"Changes compare with the same dates one year earlier ({day(a, 'en')} to {day(b, 'en')}).",
                              f"Las variaciones comparan con las mismas fechas del año anterior ({day(a, 'es')} a {day(b, 'es')})."))
-    r.notes.append(_("Gross profit is sales minus the contract cost of what was sold. It uses today's contract prices for every date and does not subtract rent, payroll or taxes.",
-                     "La ganancia bruta es ventas menos el costo pactado de lo vendido. Usa los precios de contrato actuales para todas las fechas y no descuenta arriendo, nómina ni impuestos."))
+    if workspace.active() == "own":
+        r.notes.append(_("Gross profit is sales minus the cost of what was sold. It uses the average cost of each product for every date and does not subtract rent, payroll or taxes.",
+                         "La ganancia bruta es ventas menos el costo de lo vendido. Usa el costo promedio de cada producto para todas las fechas y no descuenta arriendo, nómina ni impuestos."))
+    else:
+        r.notes.append(_("Gross profit is sales minus the contract cost of what was sold. It uses today's contract prices for every date and does not subtract rent, payroll or taxes.",
+                         "La ganancia bruta es ventas menos el costo pactado de lo vendido. Usa los precios de contrato actuales para todas las fechas y no descuenta arriendo, nómina ni impuestos."))
     old = (lambda c: None if prev is None else _f(prev[c]))
     r.kpi(_("Sales", "Ventas"), rev, "usd", old("revenue"))
     r.kpi(_("Gross profit", "Ganancia bruta"), profit, "usd", old("profit"))
@@ -244,7 +254,7 @@ def _profit(r: _Report, full: bool) -> None:
         r.table(_("By category", "Por categoría"), [(_("Category", "Categoría"), "text"), *money], [[r.cat(x.category), *row(x)] for x in g.itertuples()], total)
     if not r.site:
         g = _sales(f"si.code, {_MONEY}", "group by 1", *where).sort_values("profit", ascending=False)
-        r.table(_("By site", "Por sede"), [(_("Site", "Sede"), "text"), *money], [[SITE_NAMES[x.code][r.lang == "es"], *row(x)] for x in g.itertuples()], total)
+        r.table(_("By site", "Por sede"), [(_("Site", "Sede"), "text"), *money], [[workspace.site_name(x.code, r.lang), *row(x)] for x in g.itertuples()], total)
     g = _sales(f"p.sku, p.description, {_MONEY}", "group by 1,2", *where).sort_values("profit", ascending=False).head(10)
     r.table(_("The 10 products that earned the most", "Los 10 productos que más ganancia dejaron"),
             [("SKU", "text"), (_("Product", "Producto"), "text"), (_("Units", "Unidades"), "int"), money[0], money[2]],
@@ -255,6 +265,8 @@ def _spend(r: _Report, full: bool) -> None:
     _, f = r._, r.fmt
     where = (r.start, r.end, r.site, r.supplier)
     r.coverage("invoices", "issue_date", _("Invoices", "Facturas"))
+    if not full and _coverage("invoices", "issue_date") is None:      # nothing to summarize yet: a zero would look like a fact
+        return
     sp = _invoices(f"s.name sname, {_USD}", _NOT_DUP, "group by 1 order by 2 desc", *where)
     total, n = float(sp.usd.sum()), int(sp.n.sum())
     r.kpi(_("Purchases", "Compras"), total, "usd")
@@ -366,6 +378,9 @@ def _stock(r: _Report, full: bool) -> None:
     risk = int(st.stockout_risk.sum())
     if not full:
         r.kpi(_("Items that may run out (today)", "Artículos por agotarse (hoy)"), risk, "int")
+        if risk and workspace.active() == "own":
+            r.headline += _(f" {risk} items may run out before a new delivery arrives." if risk > 1 else " One item may run out before a new delivery arrives.",
+                            f" {risk} artículos pueden agotarse antes de que llegue un pedido nuevo." if risk > 1 else " Un artículo puede agotarse antes de que llegue un pedido nuevo.")
         return
     if r.supplier:
         st = st[st.supplier == r.supplier]
@@ -389,8 +404,8 @@ def _stock(r: _Report, full: bool) -> None:
             [[x.sku, x.description, x.site, x.on_hand, x.suggested_qty, x.usd, _("Yes", "Sí") if x.stockout_risk else "No"] for x in buy.head(40).itertuples()])
     r.table(_("Stock that barely moves", "Inventario que casi no se mueve"), [*item, (_("Value", "Valor"), "usd")],
             [[x.sku, x.description, x.site, x.on_hand, x.stock_value_usd] for x in slow.head(15).itertuples()])
-    r.notes.append(_(f"This is a picture of the stock on {day(TODAY, 'en')}; it does not depend on dates. Slow stock takes 12 weeks or more to sell at the current pace.",
-                     f"Es una foto del inventario al {day(TODAY, 'es')}; no depende de fechas. El inventario lento tarda 12 semanas o más en venderse al ritmo actual."))
+    r.notes.append(_(f"This is a picture of the stock on {day(workspace.today(), 'en')}; it does not depend on dates. Slow stock takes 12 weeks or more to sell at the current pace.",
+                     f"Es una foto del inventario al {day(workspace.today(), 'es')}; no depende de fechas. El inventario lento tarda 12 semanas o más en venderse al ritmo actual."))
     if len(buy) > 40:
         r.notes.append(_(f"The table lists the 40 most expensive items out of {len(buy)}.", f"La tabla muestra los 40 artículos más costosos de {len(buy)}."))
     r.headline = _(f"{risk} items may run out before a new delivery arrives; {coming} of them already have enough on order. Covering demand means buying {len(buy)} items for {f(cost, 'usd')}.",
@@ -401,7 +416,7 @@ def _executive(r: _Report) -> None:
     _, f = r._, r.fmt
     _profit(r, full=False)
     _spend(r, full=False)
-    risk = _control(r, full=False)
+    risk = _control(r, full=False) if _coverage("invoices", "issue_date") else 0
     _stock(r, full=False)
     p = read_df("""select count(distinct po_id) n, sum(pl.qty * pl.unit_price * fx.rate_to_usd)::float usd from purchase_orders po
                    join po_lines pl using (po_id) join fx_rates fx on fx.currency = po.currency join sites si using (site_id)
@@ -445,9 +460,9 @@ def build(kind: str, start: date, end: date, lang: str = "en", site: str | None 
         _stock(r, full=True)
     else:
         _executive(r)
-    filters = []
+    filters, cur = [], workspace.money()
     if site:
-        filters.append(SITE_NAMES[site][lang == "es"])
+        filters.append(workspace.site_name(site, lang))
     if supplier:
         s = read_df("select name from suppliers where code = :c", {"c": supplier})
         filters.append(s.iloc[0, 0] if len(s) else supplier)
@@ -456,13 +471,14 @@ def build(kind: str, start: date, end: date, lang: str = "en", site: str | None 
     if r.empty:
         r.headline = r._("There is no data for these choices. Try other dates or filters.", "No hay datos para esta selección. Prueba con otras fechas o filtros.")
     return {"kind": kind, "lang": lang, "title": TITLES[kind][lang == "es"], "filters": filters, "headline": r.headline, "empty": r.empty,
-            "period": day(TODAY, lang) if kind == "stock" else f"{day(start, lang)} {r._('to', 'a')} {day(end, lang)}",
-            "kpis": r.kpis, "charts": r.charts, "tables": r.tables, "notes": r.notes}
+            "period": day(workspace.today(), lang) if kind == "stock" else f"{day(start, lang)} {r._('to', 'a')} {day(end, lang)}",
+            "kpis": r.kpis, "charts": [{**c, "title": c["title"].replace("(USD)", f"({cur})")} for c in r.charts], "tables": r.tables,
+            "notes": [n.replace(" USD.", f" {cur}.") for n in r.notes], "currency": cur}
 
 
 def options() -> dict:
     """What the person can choose from, read from the data."""
-    s0, _ = _coverage("sales", "sale_date")
+    s0 = (_coverage("sales", "sale_date") or (workspace.today(), None))[0]
     return {"suppliers": read_df("select code, name from suppliers order by name").to_dict("records"),
             "categories": list(read_df("select distinct category from products order by 1").category),
-            "filters": {k: list(v) for k, v in FILTERS.items()}, "first_day": s0.isoformat(), "today": TODAY.isoformat()}
+            "filters": {k: list(v) for k, v in FILTERS.items()}, "first_day": s0.isoformat(), "today": workspace.today().isoformat()}

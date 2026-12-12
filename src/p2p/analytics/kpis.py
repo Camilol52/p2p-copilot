@@ -3,27 +3,26 @@ added together. These functions are used by the dashboard AND by the agent as to
 computed here, it does not compute them itself."""
 from __future__ import annotations
 
-from datetime import date
+from datetime import timedelta
 
 import pandas as pd
 
 from p2p.db.conn import read_df
-
-TODAY = date(2026, 12, 9)
+from p2p.workspace import today, year_end, year_start
 
 
 def _records(df: pd.DataFrame) -> list[dict]:
     return df.round(2).to_dict(orient="records")
 
 
-def spend_by_supplier(start: str = "2026-01-01", end: str = "2026-12-31") -> pd.DataFrame:
+def spend_by_supplier(start: str | None = None, end: str | None = None) -> pd.DataFrame:
     return read_df("""
         select s.code supplier, s.name, s.country, count(*) invoices,
                round(sum(i.subtotal * fx.rate_to_usd), 2)::float spend_usd
         from invoices i join suppliers s using (supplier_id) join fx_rates fx on fx.currency=i.currency
         where i.issue_date between cast(:start as date) and cast(:end as date)
           and i.invoice_id not in (select invoice_id from match_exceptions where type='duplicate_invoice')
-        group by 1,2,3 order by spend_usd desc""", {"start": start, "end": end})
+        group by 1,2,3 order by spend_usd desc""", {"start": start or year_start(), "end": end or year_end()})
 
 
 def spend_by_month() -> pd.DataFrame:
@@ -54,7 +53,7 @@ def exceptions_summary() -> pd.DataFrame:
         where e.status='open' group by 1 order by 3 desc""")
 
 
-def sales_by_category(start: str = "2026-01-01", end: str = "2026-12-31", site: str | None = None) -> pd.DataFrame:
+def sales_by_category(start: str | None = None, end: str | None = None, site: str | None = None) -> pd.DataFrame:
     """Revenue, cost of goods (contract price) and gross margin per category, in USD."""
     return read_df("""
         with s as (
@@ -70,10 +69,11 @@ def sales_by_category(start: str = "2026-01-01", end: str = "2026-12-31", site: 
         from s join products p using (product_id) join contracts ct on ct.supplier_id=p.supplier_id
         join contract_prices cp on cp.contract_id=ct.contract_id and cp.product_id=p.product_id
         join fx_rates fx on fx.currency=ct.currency
-        group by 1 order by revenue_usd desc""", {"start": start, "end": end, "site": site})
+        group by 1 order by revenue_usd desc""",
+                   {"start": start or year_start(), "end": end or year_end(), "site": site})
 
 
-def top_products(n: int = 10, start: str = "2026-09-01", end: str = "2026-12-09",
+def top_products(n: int = 10, start: str | None = None, end: str | None = None,
                  site: str | None = None) -> pd.DataFrame:
     return read_df("""
         select p.sku, p.description, p.category, sum(sa.qty)::float units,
@@ -82,15 +82,16 @@ def top_products(n: int = 10, start: str = "2026-09-01", end: str = "2026-12-09"
         join fx_rates fx on fx.currency=si.currency
         where sa.sale_date between cast(:start as date) and cast(:end as date)
           and (cast(:site as text) is null or si.code = cast(:site as text))
-        group by 1,2,3 order by revenue_usd desc limit :n""", {"n": int(n), "start": start, "end": end,
-                                                            "site": site})
+        group by 1,2,3 order by revenue_usd desc limit :n""",
+                   {"n": int(n), "start": start or (today() - timedelta(days=99)).isoformat(),
+                    "end": end or today().isoformat(), "site": site})
 
 
 def slow_movers(min_weeks_cover: float = 12) -> pd.DataFrame:
     """Stock that will take too long to sell: weeks of cover = on hand / average weekly sales (last 8 weeks)."""
     return read_df("""
         with w as (select site_id, product_id, sum(qty)/8.0 weekly from sales
-                   where sale_date > date '2026-12-09' - 56 group by 1,2)
+                   where sale_date > cast(:day as date) - 56 group by 1,2)
         select si.code site, p.sku, p.description, i.on_hand::float on_hand, round(coalesce(w.weekly,0),1)::float
                avg_weekly_sales, case when coalesce(w.weekly,0)=0 then null
                else round(i.on_hand / w.weekly, 1) end::float weeks_of_cover,
@@ -101,7 +102,7 @@ def slow_movers(min_weeks_cover: float = 12) -> pd.DataFrame:
         join contract_prices cp on cp.contract_id=ct.contract_id and cp.product_id=p.product_id
         join fx_rates fx on fx.currency=ct.currency
         where i.on_hand > 0 and (w.weekly is null or i.on_hand / w.weekly >= :m)
-        order by stock_value_usd desc""", {"m": min_weeks_cover})
+        order by stock_value_usd desc""", {"m": min_weeks_cover, "day": today().isoformat()})
 
 
 def supplier_performance() -> pd.DataFrame:
@@ -132,8 +133,8 @@ def price_variance() -> pd.DataFrame:
     """Average invoiced unit price vs contract price, by supplier."""
     return read_df("""
         select s.code supplier, count(*) lines,
-               round(avg((il.unit_price - cp.agreed_price) / cp.agreed_price) * 100, 3)::float avg_variance_pct,
-               round(max((il.unit_price - cp.agreed_price) / cp.agreed_price) * 100, 3)::float max_variance_pct
+               round(avg((il.unit_price - cp.agreed_price) / nullif(cp.agreed_price, 0)) * 100, 3)::float avg_variance_pct,
+               round(max((il.unit_price - cp.agreed_price) / nullif(cp.agreed_price, 0)) * 100, 3)::float max_variance_pct
         from invoice_lines il join invoices i using (invoice_id) join suppliers s using (supplier_id)
         join contracts ct on ct.supplier_id=s.supplier_id
         join contract_prices cp on cp.contract_id=ct.contract_id and cp.product_id=il.product_id
@@ -150,7 +151,7 @@ def overview() -> dict:
              using (invoice_id) join fx_rates fx on fx.currency=i.currency where e.status='open')::float
              money_at_risk_usd,
           (select round(sum(i.subtotal * fx.rate_to_usd),2) from invoices i join fx_rates fx
-             on fx.currency=i.currency where i.issue_date >= date '2026-01-01')::float spend_ytd_usd,
+             on fx.currency=i.currency where i.issue_date >= cast(:y as date))::float spend_ytd_usd,
           (select count(*) from purchase_orders where status='draft') draft_pos,
-          (select count(*) from purchase_orders where status='approved') open_pos""").iloc[0].to_dict()
+          (select count(*) from purchase_orders where status='approved') open_pos""", {"y": year_start()}).iloc[0].to_dict()
     return {k: (None if pd.isna(v) else v) for k, v in o.items()}

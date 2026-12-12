@@ -1,10 +1,11 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 
-import { fmtMoney, fmtUSD, get, post, upload } from "@/lib/api";
+import { fmtMoney, fmtTotal, get, post, upload } from "@/lib/api";
 import { Lang, t } from "@/lib/i18n";
 import { play } from "@/lib/sound";
 import { L, message, statusName } from "@/lib/translate";
+import { useWorkspace } from "@/lib/workspace";
 
 type InboxItem = { file: string; name: string; supplier: string; format: string; ingested: boolean };
 type Exc = {
@@ -26,6 +27,7 @@ function Status({ s, lang }: { s: string; lang: Lang }) {
 const outcome = (r: IngestResult) => play(r.result === "matched" ? "success" : r.result === "already_ingested" ? "notify" : "error");
 
 export default function Invoices({ lang, active }: { lang: Lang; active: boolean }) {
+  const own = useWorkspace().active === "own";
   const [inbox, setInbox] = useState<InboxItem[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [results, setResults] = useState<IngestResult[]>([]);
@@ -87,10 +89,11 @@ export default function Invoices({ lang, active }: { lang: Lang; active: boolean
       <div className="grid gap-6 lg:grid-cols-[1.2fr_1fr]">
         <section className="card p-5">
           <div className="mb-3 flex items-center justify-between">
-            <h3 className="text-sm font-semibold">{t("inbox", lang)}</h3>
-            <span className="text-xs text-[var(--ink-2)]">{pending.length} {L(lang, "pending · XML reads instantly, PDF takes 30 to 90 s", "pendientes · XML se lee al instante, PDF tarda de 30 a 90 s")}</span>
+            <h3 className="text-sm font-semibold">{own ? L(lang, "Check an invoice", "Revisar una factura") : t("inbox", lang)}</h3>
+            <span className="text-xs text-[var(--ink-2)]">{!own && `${pending.length} `}{own ? L(lang, "XML reads instantly, PDF takes 30 to 90 s", "XML se lee al instante, PDF tarda de 30 a 90 s") : L(lang, "pending · XML reads instantly, PDF takes 30 to 90 s", "pendientes · XML se lee al instante, PDF tarda de 30 a 90 s")}</span>
           </div>
-          <div className="max-h-80 overflow-auto">
+          {own && <p className="text-xs leading-relaxed text-[var(--ink-2)]">{L(lang, "Each invoice is compared with the Orders and Suppliers sheets of your file: same supplier (tax ID), same products, agreed price and received quantity. Whatever does not match is explained.", "Cada factura se compara con las hojas Órdenes y Proveedores de tu archivo: mismo proveedor (NIT), mismos productos, precio pactado y cantidad recibida. Lo que no cuadre se explica.")}</p>}
+          <div hidden={own} className="max-h-80 overflow-auto">
             <table className="data-table">
               <thead><tr><th>{L(lang, "File", "Archivo")}</th><th>{L(lang, "Supplier", "Proveedor")}</th><th>{L(lang, "Format", "Formato")}</th><th></th></tr></thead>
               <tbody>
@@ -146,9 +149,10 @@ export default function Invoices({ lang, active }: { lang: Lang; active: boolean
       <section className="card p-5">
         <div className="mb-3 flex items-center justify-between">
           <h3 className="text-sm font-semibold">{t("openExceptions", lang)}</h3>
-          <span className="text-xs text-[var(--ink-2)]">{exc.length} {L(lang, "open", "abiertas")} · {fmtUSD(exc.reduce((s, e) => s + (e.impact_usd ?? 0), 0))} {L(lang, "at risk", "en riesgo")}</span>
+          <span className="text-xs text-[var(--ink-2)]">{exc.length} {L(lang, "open", "abiertas")} · {fmtTotal(exc.reduce((s, e) => s + (e.impact_usd ?? 0), 0))} {L(lang, "at risk", "en riesgo")}</span>
         </div>
-        <div className="max-h-96 overflow-auto">
+        {exc.length === 0 && <p className="text-xs text-[var(--ink-2)]">{L(lang, "No invoice has problems waiting for a person.", "Ninguna factura tiene problemas por revisar.")}</p>}
+        <div hidden={!exc.length} className="max-h-96 overflow-auto">
           <table className="data-table">
             <thead><tr><th>{L(lang, "Invoice", "Factura")}</th><th>{L(lang, "Supplier", "Proveedor")}</th><th>{L(lang, "Issue", "Problema")}</th><th>{L(lang, "Expected", "Esperado")}</th><th>{L(lang, "Invoiced", "Cobrado")}</th><th>{L(lang, "At risk", "En riesgo")}</th><th></th></tr></thead>
             <tbody>
@@ -175,7 +179,8 @@ export default function Invoices({ lang, active }: { lang: Lang; active: boolean
 
       <section className="card p-5">
         <h3 className="mb-3 text-sm font-semibold">{t("recent", lang)}</h3>
-        <div className="max-h-96 overflow-auto">
+        {invs.length === 0 && <p className="text-xs text-[var(--ink-2)]">{L(lang, "No invoices yet. Upload one above.", "Aún no hay facturas. Sube una arriba.")}</p>}
+        <div hidden={!invs.length} className="max-h-96 overflow-auto">
           <table className="data-table">
             <thead><tr><th>{L(lang, "Invoice", "Factura")}</th><th>{L(lang, "Supplier", "Proveedor")}</th><th>{L(lang, "PO", "Orden")}</th><th>{L(lang, "Date", "Fecha")}</th><th>Total</th><th>{L(lang, "Source", "Origen")}</th><th>{L(lang, "Status", "Estado")}</th></tr></thead>
             <tbody>

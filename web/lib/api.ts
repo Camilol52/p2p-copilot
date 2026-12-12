@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { getSettings } from "./settings";
+import { getWorkspace } from "./workspace";
 
 // Calls the local FastAPI backend directly (it only listens on 127.0.0.1).
 export const API = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000";
@@ -15,13 +16,21 @@ export class ApiError extends Error {
   }
 }
 
+/** A file with things to fix: every problem comes explained in both languages. */
+export class ApiProblems extends ApiError {
+  constructor(status: number, public problems: { en: string; es: string }[]) {
+    super(status, problems[0]?.en ?? "");
+  }
+}
+
 async function handle<T>(r: Response): Promise<T> {
   if (!r.ok) {
     let msg = r.statusText;
     try {
       const j = await r.json();
+      if (j.problems) throw new ApiProblems(r.status, j.problems);
       msg = j.detail ?? j.error ?? msg;
-    } catch {}
+    } catch (e) { if (e instanceof ApiProblems) throw e; }
     throw new ApiError(r.status, typeof msg === "string" ? msg : JSON.stringify(msg));
   }
   return r.json() as Promise<T>;
@@ -57,9 +66,10 @@ export async function download(path: string, body: unknown, filename: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
-export async function upload<T>(path: string, file: File): Promise<T> {
+export async function upload<T>(path: string, file: File, fields: Record<string, string> = {}): Promise<T> {
   const fd = new FormData();
   fd.append("file", file);
+  Object.entries(fields).forEach(([k, v]) => fd.append(k, v));
   return handle<T>(await fetch(`${API}${path}`, { method: "POST", headers: { "X-User": currentUser() }, body: fd }));
 }
 
@@ -69,7 +79,8 @@ const num = (v: number, min: number, max = min) =>
   v.toLocaleString(es() ? "es-CO" : "en-US", { minimumFractionDigits: min, maximumFractionDigits: max });
 
 export const fmtNum = (v: number | null | undefined, digits = 0) => (v == null ? "—" : num(v, digits));
-export const fmtUSD = (v: number | null | undefined, digits = 0) => (v == null ? "—" : `USD ${num(v, digits)}`);
+/** Totals: dollars in the demo, the company's own currency otherwise. */
+export const fmtTotal = (v: number | null | undefined, digits = 0) => (v == null ? "—" : `${getWorkspace().currency} ${num(v, digits)}`);
 export const fmtMoney = (v: number | null | undefined, cur: string) => (v == null ? "—" : `${cur} ${num(v, 2)}`);
 export const fmtPct = (ratio: number, digits = 1) => `${num(ratio * 100, digits)}${es() ? "\u00a0" : ""}%`;
 

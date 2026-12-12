@@ -5,8 +5,12 @@ import { get } from "@/lib/api";
 import { Key, Lang, t } from "@/lib/i18n";
 import { applyTheme, setSettings, switchTheme, useDark, useInBrowser, useSettings } from "@/lib/settings";
 import { listenToTaps, play } from "@/lib/sound";
-import { L, ROLE_IDS, roleName } from "@/lib/translate";
+import { L, roleName } from "@/lib/translate";
+import { setWorkspace, useWorkspace, Workspace } from "@/lib/workspace";
 import Overview from "@/components/Overview";
+import OwnOverview from "@/components/OwnOverview";
+import MyData from "@/components/MyData";
+import Welcome from "@/components/Welcome";
 import Invoices from "@/components/Invoices";
 import Planning from "@/components/Planning";
 import Approvals from "@/components/Approvals";
@@ -17,7 +21,7 @@ import PublicMarket from "@/components/PublicMarket";
 import Reports from "@/components/Reports";
 import SettingsPanel, { Avatar } from "@/components/Settings";
 
-const TABS: Key[] = ["overview", "copilot", "reports", "invoices", "planning", "approvals", "documents", "public", "audit"];
+const TABS: Key[] = ["overview", "copilot", "reports", "invoices", "planning", "approvals", "documents", "data", "public", "audit"];
 const WITH_CHARTS: Key[] = ["overview", "planning", "public"];
 
 const ICONS: Record<string, string> = {
@@ -29,6 +33,7 @@ const ICONS: Record<string, string> = {
   approvals: "M5 12l4 4 10-10",
   documents: "M6 3h9l3 3v15H6V3Zm3 6h6M9 13h6M9 17h4",
   public: "M3 10l9-6 9 6M5 10v9h14v-9M9 19v-5h6v5",
+  data: "M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3Zm0 0v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3",
   audit: "M12 7v5l3 2M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Z",
   sun: "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM12 2.5v2M12 19.5v2M4.2 4.2l1.5 1.5M18.3 18.3l1.5 1.5M2.5 12h2M19.5 12h2M4.2 19.8l1.5-1.5M18.3 5.7l1.5-1.5",
   moon: "M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5Z",
@@ -49,7 +54,10 @@ export default function Page() {
 }
 
 function Home() {
-  const { lang, role, name, company } = useSettings();
+  const { lang, role, name, company: typed, welcomed } = useSettings();
+  const ws = useWorkspace();
+  const company = ws.active === "own" ? ws.company : typed;
+  const [ready, setReady] = useState(false); // it is known which company is on screen
   const dark = useDark();
   const [tab, setTab] = useState<Key>("overview");
   const [health, setHealth] = useState<Health | null>(null);
@@ -70,8 +78,10 @@ function Home() {
   // Asks the API how it is; while it does not answer, keeps trying and recovers by itself.
   useEffect(() => {
     let timer = 0, failed = false, alive = true;
-    const check = () => get<Health>("/api/health").then((h) => {
+    const check = () => Promise.all([get<Health>("/api/health"), get<Workspace>("/api/workspace")]).then(([h, w]) => {
       if (!alive) return;
+      setWorkspace(w);
+      setReady(true);
       setHealth(h);
       setDown(false);
       if (failed) setEpoch((e) => e + 1);
@@ -87,6 +97,9 @@ function Home() {
     return () => { alive = false; window.clearTimeout(timer); };
   }, []);
 
+  // A site manager of the other company does not exist in this one.
+  useEffect(() => { if (ready && !ws.roles.includes(role)) setSettings({ role: "ap_clerk" }); }, [ready, ws, role]);
+
   const go = (k: Key) => {
     if (k === tab) return;
     setTab(k);
@@ -99,7 +112,7 @@ function Home() {
     switchTheme(dark ? "light" : "dark", { x: b.left + b.width / 2, y: b.top + b.height / 2 });
   };
   const firstName = name.trim().split(/\s+/)[0];
-  const today = new Date("2026-12-09T12:00:00").toLocaleDateString(lang === "es" ? "es-CO" : "en-US", { weekday: "long", month: "long", day: "numeric" });
+  const today = new Date(`${ws.today}T12:00:00`).toLocaleDateString(lang === "es" ? "es-CO" : "en-US", { weekday: "long", month: "long", day: "numeric" });
 
   return (
     <>
@@ -152,7 +165,7 @@ function Home() {
             </div>
             <div className="flex flex-wrap items-center gap-2.5">
               <select aria-label={t("actingAs", lang)} title={t("actingAs", lang)} value={role} onChange={(e) => changeRole(e.target.value)} className="btn max-w-[15rem] cursor-pointer py-1.5">
-                {ROLE_IDS.map((r) => <option key={r} value={r}>{roleName(r, lang)}</option>)}
+                {ws.roles.map((r) => <option key={r} value={r}>{roleName(r, lang)}</option>)}
               </select>
               <div className="seg" role="group" aria-label={L(lang, "Language", "Idioma")}>
                 {(["es", "en"] as Lang[]).map((l) => (
@@ -180,19 +193,21 @@ function Home() {
           )}
 
           {/* These two stay alive while hidden: a conversation or a PDF being read is not lost by changing tabs. */}
-          <div key={`keep-${epoch}`}>
+          {(ready || down) && <div key={`keep-${epoch}-${ws.active}-${ws.company}`}>
             <div hidden={tab !== "copilot"}><Copilot lang={lang} /></div>
             <div hidden={tab !== "invoices"}><Invoices lang={lang} active={tab === "invoices"} /></div>
-          </div>
-          <div key={`${tab}-${version}-${epoch}`} className="fade-in">
-            {tab === "overview" && <Overview lang={lang} onOpen={go} />}
+          </div>}
+          {(ready || down) && <div key={`${tab}-${version}-${epoch}-${tab === "data" ? "" : ws.active + ws.company}`} className="fade-in">
+            {tab === "overview" && !welcomed && ws.active === "demo" && <div className="mb-6"><Welcome lang={lang} onOpen={go} /></div>}
+            {tab === "overview" && (ws.active === "own" ? <OwnOverview lang={lang} onOpen={go} /> : <Overview lang={lang} onOpen={go} />)}
+            {tab === "data" && <MyData lang={lang} onOpen={go} />}
             {tab === "reports" && <Reports lang={lang} />}
             {tab === "planning" && <Planning lang={lang} />}
             {tab === "approvals" && <Approvals lang={lang} user={role} />}
             {tab === "documents" && <Documents lang={lang} />}
             {tab === "public" && <PublicMarket lang={lang} />}
             {tab === "audit" && <Audit lang={lang} />}
-          </div>
+          </div>}
         </main>
       </div>
       <SettingsPanel open={panel} onClose={() => setPanel(false)} onRole={changeRole} onReset={() => setEpoch((e) => e + 1)} />

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 from pathlib import Path
 
 from p2p.analytics.match import match_invoice
@@ -18,9 +19,20 @@ def sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def same_tax_id(a: str, b: str) -> bool:
+    """901.234.567-7, 901234567-7 and 901234567 are the same company: dots do not count, and the Colombian check digit
+    only counts when both carry it."""
+    def split(t: str) -> tuple[str, str]:
+        m = re.fullmatch(r"(\d{6,})-?(\d)" if "-" in t else r"(.+)()", re.sub(r"[^A-Z0-9-]", "", t.upper()))
+        return (m[1], m[2]) if m else (re.sub(r"[^A-Z0-9]", "", t.upper()), "")
+    (x, dx), (y, dy) = split(a), split(b)
+    return bool(x) and x == y and (not dx or not dy or dx == dy)
+
+
 def store_invoice(conn, inv: InvoiceData, *, source_format: str, source_file: str, file_hash: str,
                   extraction: str, status: str = "ingested") -> int:
-    sup = conn.execute("select supplier_id from suppliers where tax_id=%s", (inv.supplier_tax_id,)).fetchone()
+    sup = next((s for s in conn.execute("select supplier_id, tax_id from suppliers order by supplier_id").fetchall()
+                if same_tax_id(s["tax_id"], inv.supplier_tax_id)), None)
     row = conn.execute(
         """insert into invoices(invoice_number, supplier_id, supplier_tax_id, po_number, issue_date, due_date,
            currency, subtotal, tax_total, total, source_format, source_file, file_sha256, extraction, status)
@@ -30,7 +42,10 @@ def store_invoice(conn, inv: InvoiceData, *, source_format: str, source_file: st
          source_file, file_hash, extraction, status)).fetchone()
     iid = row["invoice_id"]
     for ln in inv.lines:
-        pid = conn.execute("select product_id from products where sku=%s", (ln.item_code,)).fetchone()
+        pid = conn.execute("select product_id from products where upper(sku)=upper(%s)", (ln.item_code,)).fetchone()
+        if pid is None:     # the supplier uses its own codes: the same name, if only one product has it
+            same = conn.execute("select product_id from products where lower(description)=lower(%s)", (ln.description,)).fetchall()
+            pid = same[0] if len(same) == 1 else None
         conn.execute(
             """insert into invoice_lines(invoice_id, line_no, product_id, item_code, description, qty, unit_price,
                line_total, tax_rate) values (%s,%s,%s,%s,%s,%s,%s,%s,%s)""",

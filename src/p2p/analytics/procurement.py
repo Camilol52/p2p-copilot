@@ -2,9 +2,9 @@
 person, with the role the policy requires for the amount, and never the same actor who created the draft."""
 from __future__ import annotations
 
-from datetime import date
 from decimal import Decimal
 
+from p2p import workspace
 from p2p.analytics.forecast import reorder_suggestions
 from p2p.db.conn import audit, connection
 from p2p.db.seed import approver_for
@@ -15,7 +15,8 @@ class ApprovalError(PermissionError):
 
 
 def required_role(amount_usd: Decimal, site: str) -> str:
-    return approver_for(amount_usd, site)
+    """``amount_usd``: total in the currency the company reports in."""
+    return approver_for(workspace.to_usd(amount_usd), site)
 
 
 def draft_purchase_orders(site: str, supplier: str | None = None, created_by: str = "agent") -> list[dict]:
@@ -32,12 +33,14 @@ def draft_purchase_orders(site: str, supplier: str | None = None, created_by: st
             s = c.execute("select supplier_id, currency from suppliers where code=%s", (sup_code,)).fetchone()
             # highest number + 1 (counting rows repeats a number once any order is deleted); one writer at a time
             c.execute("select pg_advisory_xact_lock(hashtext('po_number'))")
-            n = c.execute("select coalesce(max(substring(po_number from 'PO-2026-([0-9]+)')::int), 0) + 1 n from purchase_orders").fetchone()["n"]
-            po_number = f"PO-2026-{n:05d}"
+            year = workspace.today().year
+            n = c.execute("select coalesce(max(substring(po_number from %s)::int), 0) + 1 n from purchase_orders",
+                          (f"^PO-{year}-([0-9]{{1,8}})$",)).fetchone()["n"]
+            po_number = f"PO-{year}-{n:05d}"
             po_id = c.execute(
                 """insert into purchase_orders(po_number, supplier_id, site_id, order_date, currency, status, created_by)
                    values (%s,%s,%s,%s,%s,'draft',%s) returning po_id""",
-                (po_number, s["supplier_id"], site_id, date(2026, 12, 9), s["currency"], created_by)).fetchone()["po_id"]
+                (po_number, s["supplier_id"], site_id, workspace.today(), s["currency"], created_by)).fetchone()["po_id"]
             amount = Decimal(0)
             for k, r in enumerate(g.itertuples(index=False), 1):
                 pid = c.execute("select product_id from products where sku=%s", (r.sku,)).fetchone()["product_id"]
@@ -75,7 +78,7 @@ def decide(po_number: str, approver: str, approve: bool, note: str = "") -> dict
         role = required_role(usd, po["site"])
         rank = {"site_manager": 1, "head_of_procurement": 2, "cfo": 3}
         if approve and rank[approver.split(".")[0]] < rank[role.split(".")[0]]:
-            raise ApprovalError(f"PO amount USD {usd} requires {role}; {approver} is not enough.")
+            raise ApprovalError(f"PO amount {workspace.money()} {usd} requires {role}; {approver} is not enough.")
         if approve and approver.startswith("site_manager.") and approver != f"site_manager.{po['site'].lower()}":
             raise ApprovalError("A site manager can only approve purchase orders of their own site.")
         status = "approved" if approve else "rejected"

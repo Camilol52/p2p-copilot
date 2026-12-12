@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import sys
 import time
+from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
@@ -14,6 +15,7 @@ from p2p.agent.agent import run
 from p2p.analytics import kpis
 from p2p.db.conn import read_df
 from p2p.ingest.pdf import numbers_in
+from p2p.reports.build import _MONEY, _sales
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -33,6 +35,7 @@ def cases() -> list[dict]:
     spend = kpis.spend_by_supplier("2026-01-01", "2026-12-31").set_index("supplier")
     perf = kpis.supplier_performance()
     worst = perf.sort_values("on_time_rate").iloc[0]
+    year = _sales(_MONEY, "", date(2026, 1, 1), date(2026, 12, 9), None, None).iloc[0]
     margin = kpis.sales_by_category("2026-01-01", "2026-12-31").sort_values("gross_margin", ascending=False).iloc[0]
     ov = kpis.overview()
     top3 = kpis.top_products(3, "2026-09-01", "2026-12-09", "BOG")
@@ -54,6 +57,8 @@ def cases() -> list[dict]:
              check=lambda a: has_any(a, [worst["name"].split()[0], worst.supplier])),
         dict(id="best_margin", q="Which product category had the highest gross margin in 2026?",
              check=lambda a: has_any(a, [margin.category])),
+        dict(id="sold_earned", q="¿Cuánto vendí y cuánto gané este año?",
+             check=lambda a: has_num(a, year.revenue) and has_num(a, year.profit)),
         dict(id="money_risk", q="¿Cuánto dinero hay en riesgo por excepciones de facturas abiertas, en USD?",
              check=lambda a: has_num(a, ov["money_at_risk_usd"])),
         dict(id="top3_bog", q="Top 3 productos por ventas en Bogotá desde septiembre de 2026",

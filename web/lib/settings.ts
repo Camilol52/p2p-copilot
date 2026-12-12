@@ -6,10 +6,9 @@ import { darkQuery, KEY } from "./theme";
 export type Theme = "auto" | "light" | "dark";
 export type Settings = {
   theme: Theme; lang: Lang; sound: boolean; volume: number;
-  name: string; color: number; role: string; company: string; site: string;
+  name: string; color: number; role: string; company: string; site: string; welcomed: boolean;
 };
 
-export const SITES = ["BOG", "MDE", "MEX"];
 export const AVATARS = [
   "linear-gradient(135deg,#5ac8fa,#0a84ff)", "linear-gradient(135deg,#bf8cff,#7d4be0)",
   "linear-gradient(135deg,#ff9f7a,#e0455e)", "linear-gradient(135deg,#6fdcae,#128a6a)",
@@ -17,7 +16,7 @@ export const AVATARS = [
 ];
 export const DEFAULTS: Settings = {
   theme: "auto", lang: "en", sound: true, volume: 0.4,
-  name: "", color: 0, role: "ap_clerk", company: "Andina Home Retail", site: "BOG",
+  name: "", color: 0, role: "ap_clerk", company: "Andina Home Retail", site: "BOG", welcomed: false,
 };
 
 let cache: Settings | null = null;
@@ -32,7 +31,6 @@ function read(): Settings {
   const q = new URLSearchParams(window.location.search).get("lang");
   if (q === "es" || q === "en") s.lang = q;
   if (s.lang !== "es" && s.lang !== "en") s.lang = "en";
-  if (!SITES.includes(s.site)) s.site = "BOG";
   if (!(s.volume >= 0 && s.volume <= 1)) s.volume = DEFAULTS.volume;
   if (!AVATARS[s.color]) s.color = 0;
   return s;

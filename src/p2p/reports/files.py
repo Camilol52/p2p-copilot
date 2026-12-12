@@ -230,7 +230,7 @@ def to_xlsx(r: dict, company: str = "", author: str = "") -> bytes:
     for j, h in enumerate(["Indicador", "Valor", "Frente al año anterior"] if es else ["Measure", "Value", "Vs. last year"], 1):
         _put(ws, 7, j, h, bold=True).fill = head
     for n, q in enumerate(r["kpis"], 8):
-        _put(ws, n, 1, q["label"] + (" (USD)" if q["kind"] == "usd" else ""))
+        _put(ws, n, 1, q["label"] + (f" ({r['currency']})" if q["kind"] == "usd" else ""))
         _put(ws, n, 2, q["value"], q["kind"], bold=True).alignment = Alignment(horizontal="right")
         _put(ws, n, 3, q["delta"]["text"] if q["delta"] else "").alignment = Alignment(horizontal="right")
     n = 10 + len(r["kpis"])
@@ -243,9 +243,9 @@ def to_xlsx(r: dict, company: str = "", author: str = "") -> bytes:
         ws.column_dimensions[col].width = w
 
     for c in r["charts"]:
-        s = wb.create_sheet(_sheet_name(wb, c["title"].replace(" (USD)", "")))
+        s = wb.create_sheet(_sheet_name(wb, c["title"].replace(f" ({r['currency']})", "")))
         _put(s, 1, 1, ("Periodo" if es else "Period") if c["type"] == "area" else ("Nombre" if es else "Name"), bold=True).fill = head
-        _put(s, 1, 2, "USD" if c["unit"] == "usd" else "%", bold=True).fill = head
+        _put(s, 1, 2, r["currency"] if c["unit"] == "usd" else "%", bold=True).fill = head
         for k, p in enumerate(c["data"], 2):
             _put(s, k, 1, p["label"])
             _put(s, k, 2, p["value"], c["unit"])
@@ -272,7 +272,7 @@ def to_xlsx(r: dict, company: str = "", author: str = "") -> bytes:
     for t in r["tables"]:
         s = wb.create_sheet(_sheet_name(wb, t["title"]))
         for j, c in enumerate(t["columns"], 1):
-            h = _put(s, 1, j, c["label"] + (" (USD)" if c["kind"] == "usd" else ""), bold=True)
+            h = _put(s, 1, j, c["label"] + (f" ({r['currency']})" if c["kind"] == "usd" else ""), bold=True)
             h.fill, h.alignment = head, Alignment(horizontal="left" if c["kind"] == "text" else "right")
             longest = max([len(c["label"]) + 6] + [len(x[j - 1]) + 2 for x in t["text"]])
             s.column_dimensions[get_column_letter(j)].width = min(longest, 46)

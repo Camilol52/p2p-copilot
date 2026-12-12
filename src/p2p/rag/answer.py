@@ -60,8 +60,8 @@ def ungrounded_numbers(answer: str, cited_text: str, question: str = "") -> list
     return bad
 
 
-def answer(question: str, k: int = 5, model: str | None = None) -> dict:
-    hits = search(question, k=k)
+def answer(question: str, k: int = 5, model: str | None = None, doc_id: int | None = None) -> dict:
+    hits = search(question, k=k, doc_id=doc_id)
     lang = _lang(question)
     if not hits:
         return dict(found=False, answer=NOT_FOUND[lang], sources=[], verified=True)

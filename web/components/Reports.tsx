@@ -4,17 +4,19 @@
 // the files always say the same.
 import { useEffect, useState } from "react";
 
-import { download, fmtPct, fmtShort, fmtUSD, get, post } from "@/lib/api";
+import { download, fmtPct, fmtShort, fmtTotal, get, post } from "@/lib/api";
 import { Lang } from "@/lib/i18n";
-import { getSettings, SITES } from "@/lib/settings";
+import { getSettings } from "@/lib/settings";
 import { play } from "@/lib/sound";
-import { category, cityName, L, message } from "@/lib/translate";
+import { category, L, message } from "@/lib/translate";
+import { getWorkspace, useWorkspace } from "@/lib/workspace";
 import { Area, ChartCard, HBar } from "./charts";
 
 type Kind = "executive" | "profit" | "spend" | "invoices" | "suppliers" | "stock";
 type Filter = "site" | "supplier" | "category";
 type Options = { suppliers: { code: string; name: string }[]; categories: string[]; filters: Record<Kind, Filter[]>; first_day: string; today: string };
-type Report = {
+export type Report = {
+  currency: string;
   title: string; period: string; filters: string[]; headline: string; empty: boolean; notes: string[];
   kpis: { label: string; text: string; delta: { text: string; good: boolean } | null }[];
   charts: { type: "area" | "bar"; title: string; unit: "usd" | "pct"; data: { label: string; value: number }[] }[];
@@ -46,11 +48,20 @@ function presets(today: string, lang: Lang): { name: string; start: string; end:
 }
 
 // The last choice survives moving to another tab.
-let remembered: Choice = { kind: "executive", start: "2026-01-01", end: "2026-12-09", site: "", supplier: "", category: "" };
+let remembered: { of: string; choice: Choice } | null = null;
+/** Starts on the current year, and again whenever another company is on screen. */
+function initial(): Choice {
+  const { active, today } = getWorkspace();
+  const of = `${active}${today}`;
+  remembered ??= { of, choice: { kind: "executive", start: "", end: "", site: "", supplier: "", category: "" } };
+  if (remembered.of === of && remembered.choice.start) return remembered.choice;
+  return { kind: remembered.choice.kind, start: `${today.slice(0, 4)}-01-01`, end: today, site: "", supplier: "", category: "" };
+}
 
 export default function Reports({ lang }: { lang: Lang }) {
+  const { active, today, sites, company: own } = useWorkspace();
   const [opts, setOpts] = useState<Options | null>(null);
-  const [c, setChoice] = useState<Choice>(remembered);
+  const [c, setChoice] = useState<Choice>(initial);
   const [got, setGot] = useState<{ key: string; report: Report } | null>(null);
   const [error, setError] = useState<{ key: string; text: string } | null>(null);
   const [busy, setBusy] = useState("");
@@ -58,7 +69,7 @@ export default function Reports({ lang }: { lang: Lang }) {
 
   useEffect(() => { get<Options>("/api/reports/options").then(setOpts).catch(() => {}); }, []);
 
-  useEffect(() => { remembered = c; }, [c]);
+  useEffect(() => { remembered = { of: `${active}${today}`, choice: c }; }, [c, active, today]);
 
   const uses = (f: Filter) => opts?.filters[c.kind].includes(f) ?? false;
   const body = {
@@ -90,7 +101,8 @@ export default function Reports({ lang }: { lang: Lang }) {
     if (!r) return;
     setBusy(format);
     setNote("");
-    const { name, company } = getSettings();
+    const { name, company: typed } = getSettings();
+    const company = active === "own" ? own : typed;
     const when = c.kind === "stock" ? opts!.today : `${c.start}_${c.end}`;
     const file = `${r.title} ${when}.${format}`;
     try {
@@ -149,7 +161,7 @@ export default function Reports({ lang }: { lang: Lang }) {
             <label className="text-xs text-[var(--ink-2)]"><span className="mb-1 block">{L(lang, "Site", "Sede")}</span>
               <select className="field !py-2 !text-[13px]" value={c.site} onChange={(e) => choose({ site: e.target.value })}>
                 <option value="">{L(lang, "All sites", "Todas las sedes")}</option>
-                {SITES.map((s) => <option key={s} value={s}>{cityName(s, lang)}</option>)}
+                {sites.map((s) => <option key={s.code} value={s.code}>{s[lang]}</option>)}
               </select></label>
           )}
           {uses("supplier") && (
@@ -179,54 +191,63 @@ export default function Reports({ lang }: { lang: Lang }) {
 
       {r && (
         <div className={`space-y-5 transition-opacity duration-200 ${fresh ? "" : "opacity-40"}`} aria-busy={!fresh && !failed}>
-          <section className="card p-6">
-            <div className="eyebrow">{[r.period, ...r.filters].join(" · ")}</div>
-            <h2 className="mt-1 text-xl font-bold tracking-tight">{r.title}</h2>
-            <p className="mt-2 max-w-[75ch] text-[15px] leading-relaxed">{r.headline.replace(/ %|(USD) /g, (m) => m.replace(" ", "\u00a0"))}</p>
-            {!r.empty && (
-              <div className={`mt-5 grid grid-cols-2 gap-x-6 gap-y-5 ${r.kpis.length === 4 ? "lg:grid-cols-4" : "lg:grid-cols-3"}`}>
-                {r.kpis.map((k) => (
-                  <div key={k.label}>
-                    <div className="text-xs text-[var(--ink-2)]">{k.label}</div>
-                    <div className="mt-0.5 text-[22px] font-semibold tracking-tight tabular-nums">{k.text}</div>
-                    {k.delta && <div className={`text-xs font-medium ${k.delta.good ? "text-[var(--good-text)]" : "text-[var(--critical)]"}`}>{k.delta.text} {L(lang, "vs last year", "frente al año anterior")}</div>}
-                  </div>
-                ))}
-              </div>
-            )}
-          </section>
-          {!r.empty && (
-            <div className={`grid grid-cols-1 gap-5 ${r.charts.length > 1 ? "xl:grid-cols-2" : ""}`}>
-              {r.charts.map((x) => {
-                const f = (v: number) => (x.unit === "pct" ? fmtPct(v) : fmtUSD(v));
-                return (
-                  <ChartCard key={`${got!.key}${x.title}`} title={x.title} table={{ columns: ["", x.unit === "pct" ? "%" : "USD"], rows: x.data.map((d) => [d.label, f(d.value)]) }}>
-                    {x.type === "area" && x.data.length > 1 ? <Area data={x.data} format={f} tick={fmtShort} height={250} /> : <HBar data={x.data} format={f} labelWidth="13rem" />}
-                  </ChartCard>
-                );
-              })}
-            </div>
-          )}
-          {!r.empty && r.tables.map((x) => (
-            <section key={x.title} className="card p-6">
-              <h3 className="mb-3 text-[15px] font-semibold tracking-tight">{x.title}</h3>
-              <div className="max-h-96 overflow-auto">
-                <table className="data-table">
-                  <thead><tr>{x.columns.map((h) => <th key={h.label} className={h.kind === "text" ? "" : "!text-right"}>{h.label}</th>)}</tr></thead>
-                  <tbody>
-                    {x.text.map((row, i) => <tr key={i}>{row.map((v, j) => <td key={j} className={x.columns[j].kind === "text" ? "" : "text-right"}>{v}</td>)}</tr>)}
-                    {x.total_text && <tr className="font-semibold">{x.total_text.map((v, j) => <td key={j} className={x.columns[j].kind === "text" ? "" : "text-right"}>{v}</td>)}</tr>}
-                  </tbody>
-                </table>
-              </div>
-            </section>
-          ))}
-          {r.notes.length > 0 && (
-            <div className="space-y-1 px-2 text-xs leading-relaxed text-[var(--ink-2)]">{r.notes.map((n) => <p key={n}>{n}</p>)}</div>
-          )}
+          <ReportView r={r} lang={lang} id={got!.key} />
         </div>
       )}
       {!r && !failed && !badDates && <p className="px-2 text-sm text-[var(--ink-2)]">{L(lang, "Preparing the report…", "Preparando el reporte…")}</p>}
+    </div>
+  );
+}
+
+/** One report on screen. The summary of a person's own company uses it too. */
+export function ReportView({ r, lang, id }: { r: Report; lang: Lang; id: string }) {
+  return (
+    <div className="space-y-5">
+      <section className="card p-6">
+        <div className="eyebrow">{[r.period, ...r.filters].join(" · ")}</div>
+        <h2 className="mt-1 text-xl font-bold tracking-tight">{r.title}</h2>
+        <p className="mt-2 max-w-[75ch] text-[15px] leading-relaxed">{r.headline.replace(/ %|([A-Z]{3}) (?=\d)/g, (m) => m.replace(" ", "\u00a0"))}</p>
+        {!r.empty && (
+          <div className={`mt-5 grid grid-cols-2 gap-x-6 gap-y-5 ${r.kpis.length === 4 ? "lg:grid-cols-4" : "lg:grid-cols-3"}`}>
+            {r.kpis.map((k) => (
+              <div key={k.label}>
+                <div className="text-xs text-[var(--ink-2)]">{k.label}</div>
+                <div className="mt-0.5 text-[22px] font-semibold tracking-tight tabular-nums">{k.text}</div>
+                {k.delta && <div className={`text-xs font-medium ${k.delta.good ? "text-[var(--good-text)]" : "text-[var(--critical)]"}`}>{k.delta.text} {L(lang, "vs last year", "frente al año anterior")}</div>}
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+      {!r.empty && (
+        <div className={`grid grid-cols-1 gap-5 ${r.charts.length > 1 ? "xl:grid-cols-2" : ""}`}>
+          {r.charts.map((x) => {
+            const f = (v: number) => (x.unit === "pct" ? fmtPct(v) : fmtTotal(v));
+            return (
+              <ChartCard key={`${id}${x.title}`} title={x.title} table={{ columns: ["", x.unit === "pct" ? "%" : r.currency], rows: x.data.map((d) => [d.label, f(d.value)]) }}>
+                {x.type === "area" && x.data.length > 1 ? <Area data={x.data} format={f} tick={fmtShort} height={250} /> : <HBar data={x.data} format={f} labelWidth="13rem" />}
+              </ChartCard>
+            );
+          })}
+        </div>
+      )}
+      {!r.empty && r.tables.map((x) => (
+        <section key={x.title} className="card p-6">
+          <h3 className="mb-3 text-[15px] font-semibold tracking-tight">{x.title}</h3>
+          <div className="max-h-96 overflow-auto">
+            <table className="data-table">
+              <thead><tr>{x.columns.map((h) => <th key={h.label} className={h.kind === "text" ? "" : "!text-right"}>{h.label}</th>)}</tr></thead>
+              <tbody>
+                {x.text.map((row, i) => <tr key={i}>{row.map((v, j) => <td key={j} className={x.columns[j].kind === "text" ? "" : "text-right"}>{v}</td>)}</tr>)}
+                {x.total_text && <tr className="font-semibold">{x.total_text.map((v, j) => <td key={j} className={x.columns[j].kind === "text" ? "" : "text-right"}>{v}</td>)}</tr>}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      ))}
+      {r.notes.length > 0 && (
+        <div className="space-y-1 px-2 text-xs leading-relaxed text-[var(--ink-2)]">{r.notes.map((n) => <p key={n}>{n}</p>)}</div>
+      )}
     </div>
   );
 }

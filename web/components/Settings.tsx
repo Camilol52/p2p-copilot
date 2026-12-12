@@ -3,9 +3,10 @@ import { useEffect, useRef, useState } from "react";
 
 import { post } from "@/lib/api";
 import { Lang } from "@/lib/i18n";
-import { AVATARS, DEFAULTS, setSettings, SITES, switchTheme, Theme, useSettings } from "@/lib/settings";
+import { AVATARS, DEFAULTS, setSettings, switchTheme, Theme, useSettings } from "@/lib/settings";
 import { play } from "@/lib/sound";
-import { cityName, L, message, ROLE_IDS, roleName } from "@/lib/translate";
+import { L, message, roleName } from "@/lib/translate";
+import { siteLabel, siteOr, useWorkspace } from "@/lib/workspace";
 
 export function Avatar({ size = 36 }: { size?: number }) {
   const { name, color, role, lang } = useSettings();
@@ -40,6 +41,8 @@ export default function SettingsPanel({ open, onClose, onRole, onReset }: {
 }) {
   const s = useSettings();
   const { lang } = s;
+  const ws = useWorkspace();
+  const company = ws.active === "own" ? ws.company : s.company;
   const ref = useRef<HTMLDialogElement>(null);
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -80,7 +83,7 @@ export default function SettingsPanel({ open, onClose, onRole, onReset }: {
             <Avatar size={76} />
             <div className="text-center leading-tight">
               <div className="font-semibold">{s.name.trim() || L(lang, "Your profile", "Tu perfil")}</div>
-              <div className="mt-0.5 text-xs text-[var(--ink-2)]">{roleName(s.role, lang)} · {s.company}</div>
+              <div className="mt-0.5 text-xs text-[var(--ink-2)]">{roleName(s.role, lang)} · {company}</div>
             </div>
             <div className="flex gap-2" role="group" aria-label={L(lang, "Avatar color", "Color del perfil")}>
               {AVATARS.map((bg, i) => (
@@ -96,15 +99,15 @@ export default function SettingsPanel({ open, onClose, onRole, onReset }: {
             </Row>
             <Row label={L(lang, "Role", "Cargo")}>
               <select className="plain" aria-label={L(lang, "Role", "Cargo")} value={s.role} onChange={(e) => onRole(e.target.value)}>
-                {ROLE_IDS.map((r) => <option key={r} value={r}>{roleName(r, lang)}</option>)}
+                {ws.roles.map((r) => <option key={r} value={r}>{roleName(r, lang)}</option>)}
               </select>
             </Row>
             <Row label={L(lang, "Company", "Empresa")}>
-              <input className="plain" aria-label={L(lang, "Company", "Empresa")} maxLength={40} value={s.company} placeholder={DEFAULTS.company} onChange={(e) => setSettings({ company: e.target.value })} />
+              <input className="plain" aria-label={L(lang, "Company", "Empresa")} maxLength={40} value={company} readOnly={ws.active === "own"} placeholder={DEFAULTS.company} onChange={(e) => setSettings({ company: e.target.value })} />
             </Row>
             <Row label={L(lang, "My site", "Mi sede")}>
-              <div className="seg">
-                {SITES.map((x) => <button key={x} title={cityName(x, lang)} aria-pressed={s.site === x} onClick={() => setSettings({ site: x })}>{x}</button>)}
+              <div className="seg flex-wrap justify-end">
+                {ws.sites.map((x) => <button key={x.code} title={x[lang]} aria-pressed={siteOr(s.site) === x.code} onClick={() => setSettings({ site: x.code })}>{siteLabel(x, lang)}</button>)}
               </div>
             </Row>
           </Group>

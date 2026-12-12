@@ -24,9 +24,9 @@ from psycopg.rows import dict_row
 from sqlalchemy import create_engine
 from sqlalchemy.engine import Engine
 
+from p2p import workspace
 from p2p.config import settings
 
-DB_NAME = "p2p"
 SCHEMA_FILE = Path(__file__).with_name("schema.sql")
 AGENT_ROLE = "p2p_agent"
 AGENT_TABLES = [
@@ -71,9 +71,13 @@ def _server_uri() -> str:
     return _uri_cache[0]
 
 
-def _uri(db: str | None = DB_NAME) -> str:
+def _uri(db: str | None = None) -> str:
+    """Connection string of one database; by default, the active company's."""
     base = _server_uri()
-    if settings.database_url or db is None:
+    db = db or workspace.database()
+    if settings.database_url:
+        if db != workspace.DATABASES["demo"]:
+            raise RuntimeError("Loading your own company needs the embedded database.")
         return base
     return base.rsplit("/", 1)[0] + "/" + db
 
@@ -82,8 +86,8 @@ def ensure_database() -> None:
     """Create the database, schema and read-only agent role (idempotent)."""
     if not settings.database_url:
         with psycopg.connect(_uri("postgres"), autocommit=True) as c:
-            if not c.execute("select 1 from pg_database where datname=%s", (DB_NAME,)).fetchone():
-                c.execute(f"create database {DB_NAME}")
+            if not c.execute("select 1 from pg_database where datname=%s", (workspace.database(),)).fetchone():
+                c.execute(f"create database {workspace.database()}")
     with psycopg.connect(_uri(), autocommit=True) as c:
         c.execute(SCHEMA_FILE.read_text(encoding="utf-8"))
         if not c.execute("select 1 from pg_roles where rolname=%s", (AGENT_ROLE,)).fetchone():
@@ -97,7 +101,7 @@ def drop_database() -> None:
     if settings.database_url:
         raise RuntimeError("Refusing to drop an external database.")
     with psycopg.connect(_uri("postgres"), autocommit=True) as c:
-        c.execute(f"drop database if exists {DB_NAME} with (force)")
+        c.execute(f"drop database if exists {workspace.database()} with (force)")
 
 
 @contextlib.contextmanager
@@ -120,16 +124,16 @@ def agent_connection(timeout_ms: int = 5000) -> Iterator[psycopg.Connection]:
             c.rollback()
 
 
-@lru_cache(maxsize=1)
-def _engine() -> Engine:
-    return create_engine(_uri().replace("postgresql://", "postgresql+psycopg://"), pool_pre_ping=True)
+@lru_cache(maxsize=4)
+def _engine(db: str) -> Engine:
+    return create_engine(_uri(db).replace("postgresql://", "postgresql+psycopg://"), pool_pre_ping=True)
 
 
 def engine() -> Engine:
     with _init_lock:
         pass  # make sure the server URI is fully initialised before the first engine is cached
     _server_uri()
-    return _engine()
+    return _engine(workspace.database())
 
 
 def read_df(sql: str, params: dict | None = None) -> pd.DataFrame:

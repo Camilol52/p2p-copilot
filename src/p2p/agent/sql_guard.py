@@ -64,7 +64,7 @@ def validate(sql: str) -> str:
 
 
 SCHEMA_DOC = """Tables (PostgreSQL). Money is NUMERIC in the row's currency; convert with fx_rates.rate_to_usd.
-sites(site_id, code[BOG|MDE|MEX], name, city, country, currency)
+sites(site_id, code[<SITES>], name, city, country, currency)
 suppliers(supplier_id, code, name, tax_id, country, currency, invoice_channel, lead_time_days)
 products(product_id, sku, description, category, pack_size, list_price_usd, supplier_id)
 contracts(contract_id, code, supplier_id, start_date, end_date, currency, payment_terms_days, price_tolerance_pct)

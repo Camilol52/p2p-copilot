@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { Area, ChartCard, HBar, Ring, Spark, useCountUp } from "@/components/charts";
-import { fmtPct, fmtShort, fmtUSD, get, useLive } from "@/lib/api";
+import { fmtPct, fmtShort, fmtTotal, get, useLive } from "@/lib/api";
 import { Key, Lang, t } from "@/lib/i18n";
 import { play } from "@/lib/sound";
 import { actionName, category, entityName, exceptionType, L, roleName } from "@/lib/translate";
@@ -99,8 +99,8 @@ export default function Overview({ lang, onOpen }: { lang: Lang; onOpen: (k: Key
       </div>
 
       <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
-        <Stat label={t("spendYtd", lang)} value={o?.spend_ytd_usd} format={(v) => fmtUSD(v)} sub={`${o?.invoices ?? "—"} ${L(lang, "invoices", "facturas")}`} spark={cum} />
-        <Stat label={t("atRisk", lang)} value={o?.money_at_risk_usd} format={(v) => fmtUSD(v)} tone="critical"
+        <Stat label={t("spendYtd", lang)} value={o?.spend_ytd_usd} format={(v) => fmtTotal(v)} sub={`${o?.invoices ?? "—"} ${L(lang, "invoices", "facturas")}`} spark={cum} />
+        <Stat label={t("atRisk", lang)} value={o?.money_at_risk_usd} format={(v) => fmtTotal(v)} tone="critical"
           sub={L(lang, "in invoices with open problems", "en facturas con problemas abiertos")} onClick={() => onOpen("invoices")} />
         <Stat label={t("withExceptions", lang)} value={o?.invoices_with_exceptions} format={(v) => Math.round(v).toString()}
           sub={o ? `${fmtPct(o.invoices_with_exceptions / o.invoices)} ${L(lang, "of invoices", "de las facturas")}` : ""} onClick={() => onOpen("invoices")} />
@@ -110,7 +110,7 @@ export default function Overview({ lang, onOpen }: { lang: Lang; onOpen: (k: Key
 
       <div className="grid gap-6 xl:grid-cols-[1.6fr_1fr]">
         <ChartCard title={t("spendByMonth", lang)} subtitle={L(lang, "Invoice subtotals converted to USD; duplicates excluded; December is month to date", "Subtotales de facturas en USD; sin duplicadas; diciembre va a la fecha")}
-          table={{ columns: [L(lang, "Month", "Mes"), L(lang, "Spend (USD)", "Compras (USD)")], rows: months.map((m) => [m.label, fmtUSD(m.value)]) }}>
+          table={{ columns: [L(lang, "Month", "Mes"), L(lang, "Spend (USD)", "Compras (USD)")], rows: months.map((m) => [m.label, fmtTotal(m.value)]) }}>
           <Area data={months} format={fmtShort} />
         </ChartCard>
         <section className="card rise p-6">
@@ -126,19 +126,19 @@ export default function Overview({ lang, onOpen }: { lang: Lang; onOpen: (k: Key
 
       <div className="grid gap-6 xl:grid-cols-2">
         <ChartCard title={t("spendBySupplier", lang)}
-          table={{ columns: [L(lang, "Supplier", "Proveedor"), L(lang, "Invoices", "Facturas"), L(lang, "Spend (USD)", "Compras (USD)")], rows: spend.map((s) => [s.name, s.invoices, fmtUSD(s.spend_usd)]) }}>
-          <HBar data={spend.map((s) => ({ label: s.name, value: s.spend_usd, note: `${s.invoices} ${L(lang, "invoices", "facturas")}` }))} format={(v) => fmtUSD(v)} />
+          table={{ columns: [L(lang, "Supplier", "Proveedor"), L(lang, "Invoices", "Facturas"), L(lang, "Spend (USD)", "Compras (USD)")], rows: spend.map((s) => [s.name, s.invoices, fmtTotal(s.spend_usd)]) }}>
+          <HBar data={spend.map((s) => ({ label: s.name, value: s.spend_usd, note: `${s.invoices} ${L(lang, "invoices", "facturas")}` }))} format={(v) => fmtTotal(v)} />
         </ChartCard>
         <ChartCard title={t("riskByType", lang)} subtitle={L(lang, "A duplicate puts the whole invoice at risk: it would be paid twice", "Una duplicada arriesga la factura completa: se pagaría dos veces")}
-          table={{ columns: [L(lang, "Type", "Tipo"), L(lang, "Count", "Cantidad"), "USD"], rows: risk.map((r) => [exceptionType(r.type, lang), r.n, fmtUSD(r.money_at_risk_usd, 2)]) }}>
-          <HBar data={risk.map((r) => ({ label: exceptionType(r.type, lang), value: r.money_at_risk_usd, note: `${r.n} ${L(lang, "exceptions", "excepciones")}` }))} format={(v) => fmtUSD(v)} />
+          table={{ columns: [L(lang, "Type", "Tipo"), L(lang, "Count", "Cantidad"), "USD"], rows: risk.map((r) => [exceptionType(r.type, lang), r.n, fmtTotal(r.money_at_risk_usd, 2)]) }}>
+          <HBar data={risk.map((r) => ({ label: exceptionType(r.type, lang), value: r.money_at_risk_usd, note: `${r.n} ${L(lang, "exceptions", "excepciones")}` }))} format={(v) => fmtTotal(v)} />
         </ChartCard>
       </div>
 
       <div className="grid items-start gap-6 xl:grid-cols-[1fr_1fr_0.9fr]">
         <ChartCard title={t("marginByCat", lang)} subtitle={L(lang, "Revenue vs. contract cost of goods sold", "Ventas frente al costo pactado de lo vendido")}
-          table={{ columns: [L(lang, "Category", "Categoría"), L(lang, "Revenue (USD)", "Ventas (USD)"), L(lang, "Cost (USD)", "Costo (USD)"), L(lang, "Margin", "Margen")], rows: cats.map((c) => [category(c.category, lang), fmtUSD(c.revenue_usd), fmtUSD(c.cogs_usd), fmtPct(c.gross_margin)]) }}>
-          <HBar labelWidth="8.5rem" data={[...cats].sort((a, b) => b.gross_margin - a.gross_margin).map((c) => ({ label: category(c.category, lang), value: c.gross_margin * 100, note: `${L(lang, "revenue", "ventas")} ${fmtUSD(c.revenue_usd)}` }))}
+          table={{ columns: [L(lang, "Category", "Categoría"), L(lang, "Revenue (USD)", "Ventas (USD)"), L(lang, "Cost (USD)", "Costo (USD)"), L(lang, "Margin", "Margen")], rows: cats.map((c) => [category(c.category, lang), fmtTotal(c.revenue_usd), fmtTotal(c.cogs_usd), fmtPct(c.gross_margin)]) }}>
+          <HBar labelWidth="8.5rem" data={[...cats].sort((a, b) => b.gross_margin - a.gross_margin).map((c) => ({ label: category(c.category, lang), value: c.gross_margin * 100, note: `${L(lang, "revenue", "ventas")} ${fmtTotal(c.revenue_usd)}` }))}
             format={(v) => fmtPct(v / 100)} />
         </ChartCard>
         <section className="card rise p-6">

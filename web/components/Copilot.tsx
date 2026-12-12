@@ -5,6 +5,7 @@ import { post } from "@/lib/api";
 import { Lang, t } from "@/lib/i18n";
 import { play } from "@/lib/sound";
 import { L, message } from "@/lib/translate";
+import { useWorkspace } from "@/lib/workspace";
 
 type Step = { step: number; tool: string; args: Record<string, unknown>; ok: boolean; seconds: number; result_preview?: string };
 type Reply = { answer: string; verified: boolean; warning: string | null; trace: Step[]; seconds: number; model: string; error?: string };
@@ -27,6 +28,11 @@ const SUGGESTIONS: Record<Lang, string[]> = {
   ],
 };
 
+const OWN: Record<Lang, string[]> = {
+  en: ["How much did I sell and earn this year?", "What are my 5 best-selling products?", "Which category leaves the best margin?", "Which products may run out?", "Prepare the drafts of what I need to buy."],
+  es: ["¿Cuánto vendí y cuánto gané este año?", "¿Cuáles son mis 5 productos más vendidos?", "¿Qué categoría deja mejor margen?", "¿Qué productos se pueden agotar?", "Prepara los borradores de lo que hay que comprar."],
+};
+
 const TOOL_LABEL: Record<string, string> = {
   verifier: "verifier",
 };
@@ -47,6 +53,7 @@ function Markdownish({ text }: { text: string }) {
 }
 
 export default function Copilot({ lang }: { lang: Lang }) {
+  const own = useWorkspace().active === "own";
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
@@ -140,7 +147,7 @@ export default function Copilot({ lang }: { lang: Lang }) {
           <span>{L(lang, "Try", "Prueba con")}</span>
           {msgs.length > 0 && <button className="chip" disabled={busy} onClick={() => setMsgs([])}>{L(lang, "New chat", "Chat nuevo")}</button>}
         </div>
-        {SUGGESTIONS[lang].map((s) => (
+        {(own ? OWN : SUGGESTIONS)[lang].map((s) => (
           <button key={s} className="card w-full p-3.5 text-left text-xs transition-transform hover:-translate-y-0.5" data-sound="send" disabled={busy} onClick={() => send(s)}>{s}</button>
         ))}
       </aside>

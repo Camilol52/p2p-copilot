@@ -6,7 +6,7 @@ from p2p.agent.tools import call
 
 
 def test_sales_tool_gives_the_grand_total():
-    r = call("sales_by_category", {"start_date": "2026-01-01", "end_date": "2026-07-31"})
+    r = call("sales_and_profit", {"start_date": "2026-01-01", "end_date": "2026-07-31"})
     for part in ("by_category", "by_site", "by_month"):
         for col in ("revenue_usd", "gross_profit_usd"):
             assert sum(x[col] for x in r[part]) == pytest.approx(r["TOTAL"][col], abs=1)
@@ -75,3 +75,10 @@ def test_verifier_reads_numbers_the_way_people_write_them():
 def test_verifier_checks_dates_written_in_words(text, bad):
     from p2p.agent.agent import _ungrounded
     assert _ungrounded(text, '{"valid_to": "2027-03-31"}') == bad
+
+
+def test_a_lost_thousands_separator_is_put_back():
+    from p2p.agent.agent import tidy
+    assert tidy("48.564000 COP y 1,900000") == "48.564.000 COP y 1,900,000"
+    for fine in ("48.564.000", "1,323,000.50", "0.5", "PO-2026-00001", "12.345", "1.234.567,89"):
+        assert tidy(fine) == fine

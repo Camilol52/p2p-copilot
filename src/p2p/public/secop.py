@@ -17,14 +17,17 @@ from __future__ import annotations
 import json
 import sys
 import time
+import contextlib
 from datetime import datetime
 
 import httpx
 import numpy as np
 import pandas as pd
 
+from p2p import workspace
 from p2p.config import settings
-from p2p.db.conn import audit, connection, read_df
+from p2p.db import conn as db
+from p2p.db.conn import audit
 
 API = "https://www.datos.gov.co/resource/jbjy-vk9h.json"
 SOURCE_URL = "https://www.datos.gov.co/Gastos-Gubernamentales/SECOP-II-Contratos-Electr-nicos/jbjy-vk9h"
@@ -71,6 +74,18 @@ create table if not exists secop_contracts (
 create index if not exists secop_signed_idx on secop_contracts(signed_at);
 grant select on secop_contracts to p2p_agent;
 """
+
+
+# Public market data is the same for every company: it is kept once, in the built-in database.
+@contextlib.contextmanager
+def connection():
+    with workspace.using("demo"), db.connection() as c:
+        yield c
+
+
+def read_df(sql: str, params: dict | None = None) -> pd.DataFrame:
+    with workspace.using("demo"):
+        return db.read_df(sql, params)
 
 
 def _fetch(where: str, page_size: int = 50000) -> pd.DataFrame:

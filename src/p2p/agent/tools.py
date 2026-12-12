@@ -12,6 +12,7 @@ from typing import Any, Callable
 
 import pandas as pd
 
+from p2p import workspace
 from p2p.agent.sql_guard import SCHEMA_DOC, UnsafeSQL, validate
 from p2p.analytics import kpis
 from p2p.analytics.forecast import reorder_suggestions
@@ -21,10 +22,6 @@ from p2p.rag.search import detect_suppliers, search
 from p2p.reports.build import _MONEY as SALES_MONEY, _sales as sales_query
 
 MAX_ROWS_TO_MODEL = 25
-SITES = {"bog": "BOG", "bogota": "BOG", "bogotá": "BOG", "mde": "MDE", "medellin": "MDE", "medellín": "MDE",
-         "mex": "MEX", "cdmx": "MEX", "mexico": "MEX", "méxico": "MEX", "ciudad de mexico": "MEX",
-         "ciudad de méxico": "MEX", "mexico city": "MEX"}
-
 
 class ToolError(ValueError):
     pass
@@ -33,17 +30,17 @@ class ToolError(ValueError):
 def _site(v: str | None) -> str | None:
     if not v:
         return None
-    k = v.strip().lower()
-    if k in SITES:
-        return SITES[k]
-    raise ToolError(f"unknown site {v!r}; use BOG, MDE or MEX")
+    code = workspace.find_site(v)
+    if code:
+        return code
+    raise ToolError(f"unknown site {v!r}; use one of: {workspace.describe_sites()}")
 
 
 def _supplier(v: str | None) -> str | None:
     """Accepts a supplier code or (part of) its name."""
     if not v:
         return None
-    if re.fullmatch(r"SUP-[A-Z]{2}-\d{2}", v.strip().upper()):
+    if re.fullmatch(r"SUP-[A-Z]{2}-\d{2,4}", v.strip().upper()):
         return v.strip().upper()
     ids, _ = detect_suppliers(v)
     if not ids:
@@ -78,7 +75,7 @@ def business_overview() -> dict:
 
 
 def spend_by_supplier(start_date: str | None = None, end_date: str | None = None) -> dict:
-    return _table(kpis.spend_by_supplier(_date(start_date, "2026-01-01"), _date(end_date, "2026-12-31")))
+    return _table(kpis.spend_by_supplier(_date(start_date, workspace.year_start()), _date(end_date, workspace.year_end())))
 
 
 def invoice_exceptions(supplier: str | None = None, exception_type: str | None = None) -> dict:
@@ -103,9 +100,9 @@ def invoice_details(invoice_number: str) -> dict:
     return {"invoices": _table(inv)["rows"], "lines": _table(lines), "exceptions": _table(exc)["rows"]}
 
 
-def sales_by_category(start_date: str | None = None, end_date: str | None = None, site: str | None = None) -> dict:
+def sales_and_profit(start_date: str | None = None, end_date: str | None = None, site: str | None = None) -> dict:
     """Totals are computed here, never left for the model to add up: that is where it made mistakes."""
-    a, b, code = _date(start_date, "2026-01-01"), _date(end_date, "2026-12-31"), _site(site)
+    a, b, code = _date(start_date, workspace.year_start()), _date(end_date, workspace.year_end()), _site(site)
 
     def part(df: pd.DataFrame, keys: list[str]) -> list[dict]:
         df = df.assign(gross_profit_usd=df.profit, gross_margin_pct=(100 * df.profit / df.revenue).round(1))
@@ -116,7 +113,8 @@ def sales_by_category(start_date: str | None = None, end_date: str | None = None
     a_, b_ = date.fromisoformat(a), date.fromisoformat(b)
     total = sales_query(SALES_MONEY, "", a_, b_, code, None)
     if pd.isna(total.revenue[0]):
-        raise ToolError("no sales in that period; sales run from 2024-12-01 to 2026-12-09")
+        have = read_df("select min(sale_date) a, max(sale_date) b from sales").iloc[0]
+        raise ToolError(f"no sales in that period; sales run from {have.a} to {have.b}")
     return {"period": f"{a} to {b}", "site": code or "all sites together", "TOTAL": part(total, [])[0],
             "by_category": part(sales_query(f"p.category, {SALES_MONEY}", "group by 1", a_, b_, code, None), ["category"]),
             "by_site": part(sales_query(f"si.code site, {SALES_MONEY}", "group by 1", a_, b_, code, None), ["site"]),
@@ -125,7 +123,8 @@ def sales_by_category(start_date: str | None = None, end_date: str | None = None
 
 def top_products(n: int = 10, start_date: str | None = None, end_date: str | None = None,
                  site: str | None = None) -> dict:
-    return _table(kpis.top_products(min(int(n), 25), _date(start_date, "2026-09-01"), _date(end_date, "2026-12-09"),
+    return _table(kpis.top_products(min(int(n), 25), _date(start_date, workspace.year_start()),
+                                    _date(end_date, workspace.today().isoformat()),
                                     _site(site)))
 
 
@@ -146,13 +145,13 @@ def inventory_health(kind: str = "stockout_risk", site: str | None = None) -> di
 def supplier_performance() -> dict:
     df = kpis.supplier_performance().sort_values("on_time_rate")
     for c in ("on_time_rate", "fill_rate", "invoice_accuracy"):
-        df[c.replace("_rate", "") + "_pct"] = (100 * df.pop(c)).round(1)
+        df[c.replace("_rate", "") + "_pct"] = (100 * df.pop(c).astype(float)).round(1)
     worst, best = (df[df.on_time_pct == v][["supplier", "name", "on_time_pct"]].to_dict("records")
                    for v in (df.on_time_pct.min(), df.on_time_pct.max()))
     return {"least_punctual": worst, "most_punctual": best, "order": "least punctual first", **_table(df)}
 
 
-def reorder_plan(site: str, supplier: str | None = None) -> dict:
+def reorder_plan(site: str | None = None, supplier: str | None = None) -> dict:
     df = reorder_suggestions(_site(site))
     df = df[df.suggested_qty > 0]
     if supplier:
@@ -160,7 +159,7 @@ def reorder_plan(site: str, supplier: str | None = None) -> dict:
     by_sup = df.groupby(["supplier", "currency"], as_index=False).agg(lines=("sku", "count"),
                                                                       amount=("amount", "sum"))
     return {"by_supplier": _table(by_sup)["rows"],
-            **_table(df[["supplier", "sku", "description", "on_hand", "on_order", "forecast_lt_review",
+            **_table(df[["site", "supplier", "sku", "description", "on_hand", "on_order", "forecast_lt_review",
                          "safety_stock", "suggested_qty", "unit_price", "amount", "currency"]])}
 
 
@@ -225,7 +224,8 @@ def _fn(name, desc, props=None, required=None):
 
 
 S, D = {"type": "string"}, {"type": "string", "description": "YYYY-MM-DD"}
-SITE = {"type": "string", "description": "BOG (Bogotá), MDE (Medellín) or MEX (Mexico City)"}
+SITE = {"type": "string", "description": "one of: <SITES>. Where it is optional, leave it out unless the person "
+        "names a site: without it the result covers every site."}
 SUP = {"type": "string", "description": "supplier code (e.g. SUP-CO-01) or name"}
 
 TOOLS: dict[str, tuple[Callable[..., Any], dict]] = {
@@ -244,12 +244,12 @@ TOOLS: dict[str, tuple[Callable[..., Any], dict]] = {
     "invoice_details": (invoice_details, _fn(
         "invoice_details", "One invoice by number: header, lines and exceptions.", {"invoice_number": S},
         ["invoice_number"])),
-    "sales_by_category": (sales_by_category, _fn(
-        "sales_by_category", "Sales revenue, cost of goods, gross profit (earnings, ganancias) and margin "
-        "in USD for a period: grand TOTAL, by category, by site and by month. One call without site covers all sites.",
+    "sales_and_profit": (sales_and_profit, _fn(
+        "sales_and_profit", "How much was sold and earned (cuánto se vendió, cuánto se ganó): revenue, cost, gross profit and "
+        "margin in USD for a period: grand TOTAL, by category, by site and by month. One call without site covers all sites.",
         {"start_date": D, "end_date": D, "site": SITE})),
     "top_products": (top_products, _fn(
-        "top_products", "Best-selling products by revenue (USD).",
+        "top_products", "Best-selling products by revenue (USD). Leave the dates out unless the person gives a period: without them it covers this year.",
         {"n": {"type": "integer"}, "start_date": D, "end_date": D, "site": SITE})),
     "inventory_health": (inventory_health, _fn(
         "inventory_health", "Products at risk of stockout (cover below supplier lead time) or slow movers "
@@ -260,8 +260,8 @@ TOOLS: dict[str, tuple[Callable[..., Any], dict]] = {
     "supplier_performance": (supplier_performance, _fn(
         "supplier_performance", "Per supplier: on-time delivery rate, fill rate and invoice accuracy.")),
     "reorder_plan": (reorder_plan, _fn(
-        "reorder_plan", "What to buy now for a site, from the demand forecast, stock, open orders and safety "
-        "stock. Read-only.", {"site": SITE, "supplier": SUP}, ["site"])),
+        "reorder_plan", "What to buy now, from the demand forecast, stock, open orders and safety "
+        "stock. Read-only.", {"site": SITE, "supplier": SUP}, [])),
     "create_draft_purchase_orders": (create_draft_purchase_orders, _fn(
         "create_draft_purchase_orders", "Create DRAFT purchase orders from the reorder plan. Only when the user "
         "explicitly asks to create/prepare orders. Drafts need human approval.", {"site": SITE, "supplier": SUP},
@@ -274,7 +274,8 @@ TOOLS: dict[str, tuple[Callable[..., Any], dict]] = {
         "search_documents", "Search supplier contracts and the procurement policy (payment terms, tolerances, "
         "penalties, prices agreed, approval rules...).", {"question": S}, ["question"])),
     "run_sql": (run_sql, _fn(
-        "run_sql", "Read-only SQL for questions no other tool answers. " + SCHEMA_DOC, {"query": S}, ["query"])),
+        "run_sql", "Read-only SQL for questions no other tool answers. Not for profit: sales has no cost column, "
+        "use sales_and_profit. " + SCHEMA_DOC, {"query": S}, ["query"])),
     "calculate": (calculate, _fn(
         "calculate", "Arithmetic on numbers taken from tool results (differences, sums, percentages).",
         {"expression": S}, ["expression"])),
@@ -285,7 +286,9 @@ NOT_SOURCES = {"create_draft_purchase_orders", "calculate"}
 
 
 def schemas() -> list[dict]:
-    return [spec for _, spec in TOOLS.values()]
+    """Tool descriptions for the model, with the sites of the active company filled in."""
+    text = json.dumps([spec for _, spec in TOOLS.values()], ensure_ascii=False)
+    return json.loads(text.replace("USD", workspace.money()).replace("<SITES>", json.dumps(workspace.describe_sites(), ensure_ascii=False)[1:-1]))
 
 
 def call(name: str, args: dict) -> dict:
@@ -297,4 +300,14 @@ def call(name: str, args: dict) -> dict:
     missing = [r for r in spec["function"]["parameters"]["required"] if r not in clean]
     if missing:
         raise ToolError(f"missing argument(s): {', '.join(missing)}")
-    return fn(**clean)
+    return _own_currency(fn(**clean))
+
+
+def _own_currency(x):
+    """revenue_usd -> revenue_cop when the company reports in pesos, so the model never reads pesos as dollars."""
+    cur = workspace.money().lower()
+    if cur == "usd":
+        return x
+    if isinstance(x, dict):
+        return {re.sub(r"_usd\b", f"_{cur}", str(k)): _own_currency(v) for k, v in x.items()}
+    return [_own_currency(v) for v in x] if isinstance(x, list) else x

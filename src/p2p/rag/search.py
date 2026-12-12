@@ -86,8 +86,10 @@ def _ranked(c, query: str, filt: str, params: dict) -> list[list[int]]:
 
 
 def search(question: str, k: int = 6, supplier_ids: list[int] | None = None,
-           doc_type: str | None = None, multilingual: bool = True) -> list[dict]:
-    if supplier_ids is None:
+           doc_type: str | None = None, multilingual: bool = True, doc_id: int | None = None) -> list[dict]:
+    if doc_id:          # the person chose one document: its text decides, not the names in the question
+        supplier_ids, query = [], question
+    elif supplier_ids is None:
         supplier_ids, query = detect_suppliers(question)
     else:
         query = question
@@ -95,11 +97,14 @@ def search(question: str, k: int = 6, supplier_ids: list[int] | None = None,
     filt, params = "", {}
     if supplier_ids:
         # documents of the named supplier(s) + general policies (which apply to everyone)
-        filt = "and (d.supplier_id = any(%(sup)s) or d.supplier_id is null)"
+        filt = "and (d.supplier_id = any(%(sup)s) or d.doc_type = 'policy')"
         params["sup"] = supplier_ids
     if doc_type:
         filt += " and d.doc_type = %(dt)s"
         params["dt"] = doc_type
+    if doc_id:
+        filt += " and d.doc_id = %(doc)s"
+        params["doc"] = doc_id
     queries = [query] + ([translate(query)] if multilingual else [])
     with connection() as c:
         score: dict[int, float] = {}

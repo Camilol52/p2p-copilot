@@ -7,6 +7,7 @@ import { Lang, t } from "@/lib/i18n";
 import { getSettings } from "@/lib/settings";
 import { play } from "@/lib/sound";
 import { cityName, L, message, roleName } from "@/lib/translate";
+import { siteLabel, siteOr, useWorkspace } from "@/lib/workspace";
 
 type Row = {
   site: string; sku: string; description: string; supplier: string; supplier_name: string; currency: string; on_hand: number;
@@ -17,7 +18,8 @@ type Series = { history: { week: string; qty: number }[]; forecast: { week: stri
 type Draft = { po_number: string; supplier: string; lines: number; amount: number; currency: string; amount_usd: number; required_approver: string };
 
 export default function Planning({ lang }: { lang: Lang }) {
-  const [site, setSite] = useState(() => getSettings().site);
+  const { sites, currency } = useWorkspace();
+  const [site, setSite] = useState(() => siteOr(getSettings().site));
   const [rows, setRows] = useState<Row[]>([]);
   const [sel, setSel] = useState<Row | null>(null);
   const [series, setSeries] = useState<Series | null>(null);
@@ -34,7 +36,7 @@ export default function Planning({ lang }: { lang: Lang }) {
   }, [site]);
 
   useEffect(() => {
-    if (sel) get<Series>(`/api/forecast/${sel.site}/${sel.sku}`).then(setSeries);
+    if (sel) get<Series>(`/api/forecast/${sel.site}/${encodeURIComponent(sel.sku)}`).then(setSeries);
   }, [sel]);
 
   const createDrafts = async () => {
@@ -61,8 +63,8 @@ export default function Planning({ lang }: { lang: Lang }) {
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-xs text-[var(--ink-2)]">{t("site", lang)}</span>
         <div className="seg">
-          {["BOG", "MDE", "MEX"].map((s) => (
-            <button key={s} title={cityName(s, lang)} aria-pressed={site === s} onClick={() => { setSite(s); setDrafts(null); }}>{s}</button>
+          {sites.map(({ code: s, ...name }) => (
+            <button key={s} title={cityName(s, lang)} aria-pressed={site === s} onClick={() => { setSite(s); setDrafts(null); }}>{siteLabel({ code: s, ...name }, lang)}</button>
           ))}
         </div>
         <label className="ml-4 flex items-center gap-1.5 text-xs text-[var(--ink-2)]">
@@ -79,7 +81,7 @@ export default function Planning({ lang }: { lang: Lang }) {
               <p className="mb-2 font-medium">{L(lang, `${drafts.length} draft purchase orders created. They wait for a person in Approvals.`, `${drafts.length} borradores creados. Esperan a una persona en Aprobaciones.`)}</p>
               <ul className="space-y-1 text-xs">
                 {drafts.map((d) => (
-                  <li key={d.po_number}><span className="font-mono">{d.po_number}</span> · {d.supplier} · {d.lines} {L(lang, "lines", "líneas")} · {fmtMoney(d.amount, d.currency)} (USD {fmtNum(d.amount_usd, 2)}) · {t("requires", lang)}: <b>{roleName(d.required_approver, lang)}</b></li>
+                  <li key={d.po_number}><span className="font-mono">{d.po_number}</span> · {d.supplier} · {d.lines} {L(lang, "lines", "líneas")} · {fmtMoney(d.amount, d.currency)}{d.currency !== currency && ` (${currency} ${fmtNum(d.amount_usd, 2)})`} · {t("requires", lang)}: <b>{roleName(d.required_approver, lang)}</b></li>
                 ))}
               </ul>
             </>
@@ -88,7 +90,7 @@ export default function Planning({ lang }: { lang: Lang }) {
       )}
 
       {sel && (
-        <ChartCard title={`${t("forecastFor", lang)}: ${sel.description} (${sel.site})`}
+        <ChartCard title={`${t("forecastFor", lang)}: ${sel.description} (${cityName(sel.site, lang)})`}
           subtitle={acc ? L(lang, `Model chosen by backtest: ${acc.model} · average error ${fmtNum(acc.mae, 1)} units a week, vs ${fmtNum(acc.naive_mae, 1)} for the naive method`, `Modelo elegido con datos pasados: ${acc.model} · error medio de ${fmtNum(acc.mae, 1)} unidades por semana, frente a ${fmtNum(acc.naive_mae, 1)} del método básico`) : undefined}
           table={{ columns: [L(lang, "Week", "Semana"), L(lang, "Units", "Unidades"), L(lang, "Type", "Tipo")], rows: [...(series?.history ?? []).map((h) => [h.week.slice(0, 10), fmtNum(h.qty), L(lang, "actual", "real")]), ...(series?.forecast ?? []).map((f) => [f.week.slice(0, 10), fmtNum(f.qty), L(lang, "forecast", "pronóstico")])] }}>
           <ForecastLine history={series?.history ?? []} forecast={series?.forecast ?? []} />

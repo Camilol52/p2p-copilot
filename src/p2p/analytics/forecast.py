@@ -16,6 +16,9 @@ from p2p.db.conn import connection, read_df
 HORIZON = 8          # weeks forecast ahead
 CV_WINDOWS = 3
 CV_H = 4
+SUGGESTION = ["site", "sku", "description", "category", "supplier", "supplier_name", "currency", "on_hand", "on_order",
+              "forecast_lt_review", "safety_stock", "suggested_qty", "unit_price", "amount", "weeks_of_cover", "stockout_risk",
+              "in_draft", "model"]
 
 
 def weekly_series() -> pd.DataFrame:
@@ -28,15 +31,63 @@ def weekly_series() -> pd.DataFrame:
     df["ds"] = pd.to_datetime(df.ds)
     s = df.set_index(["unique_id", "ds"]).y.reindex(full, fill_value=0.0).reset_index()
     # the last week is partial (history ends mid-week): drop it
-    return s[s.ds < s.ds.max()]
+    return s[s.ds < s.ds.max()] if s.ds.nunique() > 1 else s
 
 
-def run(verbose: bool = True) -> dict:
+def _average(y: pd.DataFrame) -> tuple[list[tuple], dict[str, tuple]]:
+    """Plain 4-week average, for series with little history or little weight. Its error is also measured on the past: each
+    week is compared with the average of the weeks before it, and with simply repeating the previous week."""
+    w = y.pivot(index="unique_id", columns="ds", values="y").sort_index(axis=1)
+    v = w.to_numpy()
+    n = v.shape[1]
+    days = [w.columns[-1] + pd.Timedelta(weeks=k) for k in range(1, HORIZON + 1)]
+    level = v[:, -4:].mean(axis=1)
+    past = range(max(1, n - CV_WINDOWS * CV_H), n)
+    err = np.column_stack([v[:, max(0, t - 4):t].mean(axis=1) - v[:, t] for t in past]) if len(past) else np.zeros((len(v), 1))
+    naive = np.column_stack([v[:, t - 1] - v[:, t] for t in past]) if len(past) else np.zeros((len(v), 1))
+    total = v[:, list(past)].sum(axis=1) if len(past) else np.zeros(len(v))
+    rows, acc = [], {}
+    for i, uid in enumerate(w.index):
+        rows += [(uid, d, max(0.0, float(level[i])), "Average4") for d in days]
+        mae = float(np.abs(err[i]).mean())
+        acc[uid] = ("Average4", mae, float(np.abs(err[i]).sum() / total[i]) if total[i] > 0 else None,
+                    float(np.abs(naive[i]).mean()), float(err[i].std(ddof=1)) if err.shape[1] > 1 else 0.0)
+    return rows, acc
+
+
+def _save(rows: list[tuple], acc: dict[str, tuple]) -> None:
+    with connection() as c:
+        c.execute("delete from forecasts")
+        c.execute("delete from forecast_accuracy")
+        with c.cursor().copy("copy forecasts(site_id, product_id, week_start, yhat, model) from stdin") as cp:
+            for uid, ds, yhat, m in rows:
+                s, p = uid.split("_")
+                cp.write_row((int(s), int(p), pd.Timestamp(ds).date(), round(yhat, 2), m))
+        for uid, (m, mae, wape, naive, sigma) in acc.items():
+            s, p = uid.split("_")
+            c.execute("insert into forecast_accuracy values (%s,%s,%s,%s,%s,%s,%s)",
+                      (int(s), int(p), m, round(mae, 3), None if wape is None else round(min(wape, 9999), 4), round(naive, 3), round(sigma, 3)))
+
+
+def run(verbose: bool = True, limit: int | None = None) -> dict:
+    """``limit``: only the series that sell the most get the full model contest; the rest use a plain average."""
     from statsforecast import StatsForecast
     from statsforecast.models import AutoETS, Naive, SeasonalNaive, WindowAverage, AutoTheta
 
     warnings.filterwarnings("ignore")
     y = weekly_series()
+    rest_rows, rest_acc = [], {}
+    if limit is not None:
+        if y.ds.nunique() < 26:         # under half a year there is not enough past to compare models fairly
+            if y.empty:
+                _save([], {})
+                return dict(series=0)
+            _save(*_average(y))
+            return dict(series=int(y.unique_id.nunique()))
+        top = set(y.groupby("unique_id").y.sum().nlargest(limit).index)
+        if len(top) < y.unique_id.nunique():
+            rest_rows, rest_acc = _average(y[~y.unique_id.isin(top)])
+            y = y[y.unique_id.isin(top)]
     models = [Naive(), SeasonalNaive(season_length=52), WindowAverage(window_size=4),
               WindowAverage(window_size=12, alias="WindowAverage12"), AutoETS(season_length=1),
               AutoTheta(season_length=1)]
@@ -63,20 +114,13 @@ def run(verbose: bool = True) -> dict:
         for r in g.itertuples(index=False):
             rows.append((uid, r.ds, max(0.0, float(getattr(r, m))), m))
 
-    with connection() as c:
-        c.execute("delete from forecasts")
-        c.execute("delete from forecast_accuracy")
-        with c.cursor().copy("copy forecasts(site_id, product_id, week_start, yhat, model) from stdin") as cp:
-            for uid, ds, yhat, m in rows:
-                s, p = uid.split("_")
-                cp.write_row((int(s), int(p), pd.Timestamp(ds).date(), round(yhat, 2), m))
-        for uid in mae.index:
-            s, p = uid.split("_")
-            total = sums[uid]
-            c.execute("insert into forecast_accuracy values (%s,%s,%s,%s,%s,%s,%s)",
-                      (int(s), int(p), best[uid], round(float(mae.loc[uid, best[uid]]), 3),
-                       round(float(mae.loc[uid, best[uid]] * len(cv[cv.unique_id == uid]) / total), 4)
-                       if total else None, round(float(mae.loc[uid, "Naive"]), 3), round(resid[uid], 3)))
+    acc = {}
+    for uid in mae.index:
+        total = sums[uid]
+        acc[uid] = (best[uid], float(mae.loc[uid, best[uid]]),
+                    float(mae.loc[uid, best[uid]] * len(cv[cv.unique_id == uid]) / total) if total > 0 else None,
+                    float(mae.loc[uid, "Naive"]), resid[uid])
+    _save(rows + rest_rows, acc | rest_acc)
 
     # aggregate accuracy (WAPE = sum |error| / sum actual), chosen model vs naive baseline
     chosen_err = sum(err.loc[err.unique_id == u, best[u]].sum() for u in mae.index)
@@ -139,7 +183,7 @@ def reorder_suggestions(site_code: str | None = None, service_level_z: float = 1
                         weeks_of_cover=None if cover_weeks is None else round(cover_weeks, 1),
                         stockout_risk=bool(cover_weeks is not None and cover_weeks < r.lead_time_days / 7.0),
                         in_draft=bool(r.in_draft), model=r.model))
-    return pd.DataFrame(out)
+    return pd.DataFrame(out, columns=SUGGESTION)
 
 
 if __name__ == "__main__":
